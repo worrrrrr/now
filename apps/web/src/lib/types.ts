@@ -26,6 +26,7 @@ export interface ToolInfo {
 }
 
 export interface RouteDecision {
+	execution?: 'direct' | 'agent';
 	source?: string;
 	domain?: string;
 	tool?: string;

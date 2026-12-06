@@ -38,6 +38,10 @@ raw text
 
 Rules:
 
+- A clear slash command or expression executes its tool directly. The route is
+  marked `execution: "direct"`, the tool output is returned verbatim, and no
+  agent or model sees it. This covers `9.8 - 9.11`, `3^x = x^9`, and
+  `/calc ...`.
 - The router never calls a model. If nothing is confident, it clarifies.
 - Two candidates within 10 confidence points clarify instead of guessing.
 - Astro needs date, time, and a birthplace. Missing fields come back as a typed
@@ -177,6 +181,9 @@ symbolic work.
 - simplify, expand, collect like terms, rational powers, radical simplification
 - polynomial expand and factor in one variable, rational roots, difference of squares
 - exact real roots for linear and quadratic equations; rational roots above that
+- non-polynomial equations such as `3^x = x^9` fall back to a labelled numeric
+  search over `[-100, 100]`, with residuals; the output is never rewritten by an
+  agent
 - symbolic derivative of powers, products, sums, `sin`, `cos`, `tan`, `ln`,
   `exp`, `sqrt`
 - factorint, primality, divisors, totient, modpow, modinverse, gcd, lcm

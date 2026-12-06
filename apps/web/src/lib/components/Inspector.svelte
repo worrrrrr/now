@@ -125,6 +125,7 @@
 									<DomainIcon class="size-3" />
 									{route.domain ?? route.decision ?? 'router'}
 									{#if route.source}· {route.source}{/if}
+									{#if route.execution}· {route.execution}{/if}
 								</div>
 							</div>
 						</div>

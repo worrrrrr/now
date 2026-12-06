@@ -47,6 +47,9 @@
 		{#if !isDecision}
 			<span class="text-[9.5px] text-faint">confidence {confidence}</span>
 		{/if}
+		{#if route.execution === 'direct'}
+			<span class="rounded border border-mint/20 bg-mint/[.06] px-1.5 py-0.5 text-[9px] text-mint">direct</span>
+		{/if}
 		{#if route.source}
 			<span class="text-[9.5px] text-faint">· {route.source}</span>
 		{/if}

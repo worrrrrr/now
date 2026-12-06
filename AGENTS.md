@@ -55,3 +55,9 @@ cargo run -p now-cli -- demo
   Every new control needs a real action, not a decorative icon.
 - Design tokens live in `apps/web/src/routes/layout.css`. Do not scatter raw
   hex colors through components.
+
+- A clear expression or slash command must resolve to `Execution::Direct` and return
+  the tool output verbatim. Never feed a direct tool result through an agent or
+  model that could rewrite it.
+- Non-polynomial equations fall back to the labelled numeric search. Keep the
+  `numeric roots` and residual text; do not present it as an exact solution.

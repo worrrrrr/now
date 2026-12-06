@@ -30,8 +30,25 @@ impl Options {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Execution {
+    Direct,
+    Agent,
+}
+
+impl Execution {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Agent => "agent",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Route {
+    pub execution: Execution,
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain: Option<Domain>,
@@ -111,6 +128,7 @@ impl Router {
             return match parse_slash(input.text()) {
                 Ok(Some(invocation)) => {
                     let route = Route {
+                        execution: Execution::Direct,
                         source: "command".to_string(),
                         domain: domain_of(&invocation.tool),
                         tool: invocation.tool,
@@ -292,6 +310,7 @@ impl Router {
 impl Route {
     fn from_match(matched: &DomainMatch) -> Self {
         Self {
+            execution: Execution::Direct,
             source: "detector".to_string(),
             domain: Some(matched.domain),
             tool: matched.tool.clone(),
@@ -336,8 +355,12 @@ impl Outcome {
     pub fn route_line(&self) -> String {
         match self {
             Self::Resolved { route, .. } | Self::Failed { route, .. } => format!(
-                "{}  confidence={}  source={}  reason={}",
-                route.tool, route.confidence, route.source, route.reason
+                "{}  {}  confidence={}  source={}  reason={}",
+                route.tool,
+                route.execution.as_str(),
+                route.confidence,
+                route.source,
+                route.reason
             ),
             Self::Clarify { reason, .. } => format!("clarify  reason={reason}"),
             Self::NeedsInput { tool, .. } => format!("{tool}  needs input"),
@@ -383,6 +406,7 @@ mod tests {
             panic!("expected resolved route");
         };
         assert_eq!(route.tool, "calc.solve");
+        assert_eq!(route.execution, Execution::Direct);
         assert_eq!(route.source, "detector");
         assert_eq!(output.text, "2, 3");
     }
@@ -440,6 +464,18 @@ mod tests {
         assert!(route.args["place"].contains("Chiang Mai"));
         assert_eq!(route.args["tz"], "Asia/Bangkok");
         assert_eq!(output.json.unwrap()["track"], "western");
+    }
+
+    #[test]
+    fn transcendental_equations_stay_direct_and_numeric() {
+        let router = Router::new();
+        let outcome = router.answer("3^x = x^9", &Context::default(), &Options::default());
+        let Outcome::Resolved { route, output } = outcome else {
+            panic!("expected resolved direct route");
+        };
+        assert_eq!(route.execution, Execution::Direct);
+        assert!(output.text.contains("numeric roots"));
+        assert!(output.text.contains("27"));
     }
 
     #[test]

@@ -203,12 +203,18 @@ impl Tool for CalcTool {
             )
             .map_err(|error| ToolError::new(error.to_string()))?,
             CalcKind::Solve => {
-                let outcome = symbolic::solve(
-                    required(args, "expr")?,
-                    optional(args, "var").unwrap_or("x"),
-                )
-                .map_err(|error| ToolError::new(error.to_string()))?;
-                render_solve(outcome)
+                let expression = required(args, "expr")?;
+                let variable = optional(args, "var").unwrap_or("x");
+                match symbolic::solve(expression, variable) {
+                    Ok(outcome) => render_solve(outcome),
+                    Err(error) if error.kind() == now_calc::CalcErrorKind::UnsupportedOperation => {
+                        let solutions =
+                            now_calc::solve(expression, variable, -100.0, 100.0, 20_000)
+                                .map_err(|error| ToolError::new(error.to_string()))?;
+                        render_numeric_solve(&solutions)
+                    }
+                    Err(error) => return Err(ToolError::new(error.to_string())),
+                }
             }
             CalcKind::Diff => symbolic::diff_text(
                 required(args, "expr")?,
@@ -257,6 +263,32 @@ impl Tool for CalcTool {
         };
         Ok(ToolOutput::text(output))
     }
+}
+
+fn render_numeric_solve(solutions: &now_calc::Solutions) -> String {
+    if solutions.roots.is_empty() {
+        return "no numeric roots in [-100, 100]".to_string();
+    }
+    let shown = solutions.roots.iter().take(24);
+    let roots = shown
+        .map(|root| {
+            let value = if root.abs() < 1e-12 { 0.0 } else { *root };
+            let text = format!("{value:.10}");
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let residual = solutions
+        .residuals
+        .iter()
+        .map(|value| value.abs())
+        .fold(0.0_f64, f64::max);
+    let suffix = if solutions.roots.len() > 24 {
+        format!(" (showing 24 of {})", solutions.roots.len())
+    } else {
+        String::new()
+    };
+    format!("numeric roots in [-100, 100]{suffix}: {roots}\nmax residual: {residual:.2e}")
 }
 
 fn render_solve(outcome: SolveOutcome) -> String {

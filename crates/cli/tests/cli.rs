@@ -200,6 +200,7 @@ fn ask_json_reports_route_and_answer() {
     assert!(output.status.success());
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json answer");
     assert_eq!(json["route"]["tool"], "calc.solve");
+    assert_eq!(json["route"]["execution"], "direct");
     assert_eq!(json["answer"], "-1, 1");
 }
 
@@ -304,4 +305,19 @@ fn unknown_place_is_an_error() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("unknown place"), "{stderr}");
+}
+
+#[test]
+fn clear_math_bypasses_the_agent_and_keeps_the_tool_output() {
+    let output = run_output(&["ask", "3^x = x^9", "--no-db"]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("calc.solve"), "{stdout}");
+    assert!(stdout.contains("direct"), "{stdout}");
+    assert!(stdout.contains("numeric roots"), "{stdout}");
+    assert!(stdout.contains("27"), "{stdout}");
 }

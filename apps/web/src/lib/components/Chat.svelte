@@ -11,6 +11,7 @@
 		Sparkles,
 		SquareFunction
 	} from '@lucide/svelte';
+	import { tick } from 'svelte';
 	import Trajectory from './Trajectory.svelte';
 	import TurnCard from './TurnCard.svelte';
 	import type { Turn } from '../types';
@@ -57,7 +58,7 @@
 
 	$effect(() => {
 		if (view !== 'chat' || turns.length === 0) return;
-		queueMicrotask(() => {
+		void tick().then(() => {
 			const last = scroller?.querySelector('[data-turn]:last-of-type') as HTMLElement | null;
 			if (last && scroller) {
 				const top =
