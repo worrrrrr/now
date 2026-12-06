@@ -31,6 +31,11 @@ fn dispatch(args: &[String]) -> Result<ExitCode, String> {
             print_help();
             Ok(ExitCode::SUCCESS)
         }
+        Some("version") | Some("--version") | Some("-V") => {
+            println!("now {}", env!("CARGO_PKG_VERSION"));
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("backup") => backup_command(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some("demo") => demo().map(|()| ExitCode::SUCCESS),
         Some("run") => run_command(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some("replay") => replay_command(&args[1..]).map(|()| ExitCode::SUCCESS),
@@ -90,7 +95,7 @@ fn parse_ask_args(args: &[String]) -> Result<AskArgs, String> {
     let mut latitude = None;
     let mut longitude = None;
     let mut session = "default".to_string();
-    let mut db = PathBuf::from(".now/now.db");
+    let mut db = Store::default_path();
     let mut json = false;
     let mut no_db = false;
     let mut place = None;
@@ -289,6 +294,23 @@ fn decision_json(decision: &Decision) -> serde_json::Value {
             "missing": missing,
         }),
     }
+}
+
+fn backup_command(args: &[String]) -> Result<(), String> {
+    let path = args
+        .first()
+        .ok_or_else(|| "backup needs a target path".to_string())?;
+    if args.len() > 1 {
+        return Err("backup takes exactly one target path".to_string());
+    }
+    let path = PathBuf::from(path);
+    if path.exists() {
+        return Err(format!("backup target already exists: {}", path.display()));
+    }
+    let store = Store::open_default().map_err(|error| error.to_string())?;
+    store.backup(&path).map_err(|error| error.to_string())?;
+    println!("backup   {}", path.display());
+    Ok(())
 }
 
 fn place_command(args: &[String]) -> Result<(), String> {
@@ -508,7 +530,7 @@ usage:
   now ask <text> [options]                  route and answer without an LLM
       --tz Asia/Bangkok --lat 16.05 --lon 101.28
       --session NAME                      session for context and history
-      --db PATH                           SQLite path (default .now/now.db)
+      --db PATH                           SQLite path (default: per-user data dir)
       --json                              print route and answer as JSON
       --no-db                             do not persist this turn
       --place NAME                        resolve lat/lon and timezone offline

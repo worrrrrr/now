@@ -29,3 +29,6 @@ rustc-ice-*.txt
 
 # local UI screenshots and QA artifacts
 .artifacts/
+
+# release packages
+dist/

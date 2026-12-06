@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,7 @@ pub enum DbError {
     Sql(rusqlite::Error),
     Io(std::io::Error),
     Json(serde_json::Error),
+    SchemaTooNew { found: i64, supported: i64 },
 }
 
 impl fmt::Display for DbError {
@@ -22,6 +23,10 @@ impl fmt::Display for DbError {
             DbError::Sql(error) => write!(f, "database error: {error}"),
             DbError::Io(error) => write!(f, "database io: {error}"),
             DbError::Json(error) => write!(f, "database json: {error}"),
+            DbError::SchemaTooNew { found, supported } => write!(
+                f,
+                "database schema {found} is newer than this build supports ({supported})"
+            ),
         }
     }
 }
@@ -92,6 +97,8 @@ pub struct AgentInfo {
     pub created_at: String,
 }
 
+pub const SCHEMA_VERSION: i64 = 1;
+
 pub struct Store {
     connection: Connection,
 }
@@ -132,7 +139,49 @@ impl Store {
         Self::configure(Connection::open_in_memory()?)
     }
 
+    /// Stable per-user database path. `NOW_DB` overrides it.
+    pub fn default_path() -> PathBuf {
+        if let Some(path) = std::env::var_os("NOW_DB") {
+            return PathBuf::from(path);
+        }
+        let base = if cfg!(windows) {
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        } else {
+            std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(|home| PathBuf::from(home).join(".local").join("share"))
+                })
+        };
+        base.map(|base| base.join("now").join("now.db"))
+            .unwrap_or_else(|| PathBuf::from(".now/now.db"))
+    }
+
+    /// Open the per-user database, importing a legacy workspace `.now/now.db`
+    /// on first run if the stable path does not exist yet.
+    pub fn open_default() -> Result<Self, DbError> {
+        let path = Self::default_path();
+        if !path.exists() {
+            let legacy = PathBuf::from(".now/now.db");
+            if legacy.exists() && legacy != path {
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::copy(&legacy, &path)?;
+            }
+        }
+        Self::open(path)
+    }
+
     fn configure(connection: Connection) -> Result<Self, DbError> {
+        let existing: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if existing > SCHEMA_VERSION {
+            return Err(DbError::SchemaTooNew {
+                found: existing,
+                supported: SCHEMA_VERSION,
+            });
+        }
         connection.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA foreign_keys = ON;
@@ -202,6 +251,7 @@ impl Store {
             "title",
             "TEXT NOT NULL DEFAULT 'Chat'",
         )?;
+        connection.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
         Ok(Self { connection })
     }
 
@@ -386,6 +436,105 @@ impl Store {
         Ok(agents)
     }
 
+    pub fn update_project(
+        &mut self,
+        id: &str,
+        name: &str,
+        instructions: &str,
+    ) -> Result<(), DbError> {
+        self.connection.execute(
+            "UPDATE projects SET name = ?2, instructions = ?3 WHERE id = ?1",
+            params![id, name, instructions],
+        )?;
+        Ok(())
+    }
+
+    /// Delete a project and its agents, chats, turns, and profiles. The last
+    /// project cannot be deleted.
+    pub fn delete_project(&mut self, id: &str) -> Result<bool, DbError> {
+        let count: i64 = self
+            .connection
+            .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))?;
+        if count <= 1 {
+            return Ok(false);
+        }
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "DELETE FROM turns WHERE session_id IN
+                 (SELECT id FROM sessions WHERE project_id = ?1)",
+            params![id],
+        )?;
+        transaction.execute(
+            "DELETE FROM profiles WHERE session_id IN
+                 (SELECT id FROM sessions WHERE project_id = ?1)",
+            params![id],
+        )?;
+        transaction.execute("DELETE FROM sessions WHERE project_id = ?1", params![id])?;
+        transaction.execute("DELETE FROM agents WHERE project_id = ?1", params![id])?;
+        transaction.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    pub fn update_agent_full(
+        &mut self,
+        id: &str,
+        name: &str,
+        model: &str,
+        instructions: &str,
+        tools: &[String],
+    ) -> Result<(), DbError> {
+        let tools_json = serde_json::to_string(tools)?;
+        self.connection.execute(
+            "UPDATE agents SET name = ?2, model = ?3, instructions = ?4, tools = ?5
+             WHERE id = ?1",
+            params![id, name, model, instructions, tools_json],
+        )?;
+        Ok(())
+    }
+
+    /// Delete an agent, moving its chats to another agent in the project. The
+    /// last agent in a project cannot be deleted.
+    pub fn delete_agent(&mut self, id: &str) -> Result<bool, DbError> {
+        let project: String = self.connection.query_row(
+            "SELECT project_id FROM agents WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )?;
+        let replacement: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT id FROM agents WHERE project_id = ?2 AND id != ?1
+                 ORDER BY created_at, id LIMIT 1",
+                params![id, project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(replacement) = replacement else {
+            return Ok(false);
+        };
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "UPDATE sessions SET agent_id = ?2 WHERE agent_id = ?1",
+            params![id, replacement],
+        )?;
+        transaction.execute("DELETE FROM agents WHERE id = ?1", params![id])?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    pub fn delete_chat(&mut self, session: &str) -> Result<(), DbError> {
+        let transaction = self.connection.transaction()?;
+        transaction.execute("DELETE FROM turns WHERE session_id = ?1", params![session])?;
+        transaction.execute(
+            "DELETE FROM profiles WHERE session_id = ?1",
+            params![session],
+        )?;
+        transaction.execute("DELETE FROM sessions WHERE id = ?1", params![session])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     pub fn create_agent(
         &mut self,
         project: &str,
@@ -463,6 +612,10 @@ impl Store {
         Ok(id)
     }
 
+    pub fn rename_chat(&mut self, session: &str, title: &str) -> Result<(), DbError> {
+        self.set_chat_title(session, title)
+    }
+
     pub fn set_chat_title(&mut self, session: &str, title: &str) -> Result<(), DbError> {
         self.connection.execute(
             "UPDATE sessions SET title = ?2 WHERE id = ?1",
@@ -498,9 +651,26 @@ impl Store {
             .map(str::to_string))
     }
 
+    /// Write a consistent copy of the database. Fails if the target exists.
+    pub fn backup(&self, path: &Path) -> Result<(), DbError> {
+        self.connection.execute(
+            "VACUUM INTO ?1",
+            params![path.to_string_lossy().to_string()],
+        )?;
+        Ok(())
+    }
+
     pub fn sessions(&self) -> Result<Vec<SessionInfo>, DbError> {
         let mut statement = self.connection.prepare(
-            "SELECT s.id, s.project_id, s.agent_id, s.title, s.created_at, COUNT(t.id)
+            "SELECT s.id, s.project_id, s.agent_id,
+                    CASE WHEN s.title = 'Chat'
+                         THEN COALESCE(
+                             (SELECT input FROM turns t2
+                              WHERE t2.session_id = s.id
+                              ORDER BY seq LIMIT 1),
+                             s.id)
+                         ELSE s.title END AS title,
+                    s.created_at, COUNT(t.id)
              FROM sessions s LEFT JOIN turns t ON t.session_id = s.id
              GROUP BY s.id, s.project_id, s.agent_id, s.title, s.created_at
              ORDER BY s.created_at, s.id",
@@ -548,6 +718,86 @@ mod tests {
     }
 
     #[test]
+    fn migrates_a_legacy_database() {
+        let dir = std::env::temp_dir().join(format!("now-db-legacy-{}", std::process::id()));
+        let path = dir.join("now.db");
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let connection = rusqlite::Connection::open(&path).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE sessions (
+                         id TEXT PRIMARY KEY,
+                         created_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00Z'
+                     ) STRICT;
+                     CREATE TABLE turns (
+                         id INTEGER PRIMARY KEY AUTOINCREMENT,
+                         session_id TEXT NOT NULL,
+                         seq INTEGER NOT NULL,
+                         input TEXT NOT NULL,
+                         route TEXT NOT NULL,
+                         output TEXT NOT NULL,
+                         created_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00Z',
+                         UNIQUE(session_id, seq)
+                     ) STRICT;
+                     CREATE TABLE profiles (
+                         session_id TEXT PRIMARY KEY,
+                         place TEXT NOT NULL,
+                         timezone TEXT NOT NULL,
+                         latitude REAL NOT NULL,
+                         longitude REAL NOT NULL,
+                         updated_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00Z'
+                     ) STRICT;
+                     INSERT INTO sessions(id) VALUES ('legacy');
+                     INSERT INTO turns(session_id, seq, input, route, output)
+                         VALUES ('legacy', 1, '2 + 2', '{\"domain\":\"calc\"}', '4');",
+                )
+                .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.projects().unwrap()[0].id, "now");
+        assert_eq!(store.agents("now").unwrap()[0].id, "direct");
+        let session = store
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .find(|session| session.id == "legacy")
+            .unwrap();
+        assert_eq!(session.project_id, "now");
+        assert_eq!(session.agent_id, "direct");
+        assert_eq!(session.title, "2 + 2");
+        assert_eq!(session.turns, 1);
+        assert_eq!(store.history("legacy", 10).unwrap().len(), 1);
+
+        let version: i64 = store
+            .connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rejects_a_newer_schema() {
+        let dir = std::env::temp_dir().join(format!("now-db-newer-{}", std::process::id()));
+        let path = dir.join("now.db");
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let connection = rusqlite::Connection::open(&path).unwrap();
+            connection
+                .execute_batch("PRAGMA user_version = 99;")
+                .unwrap();
+        }
+        let error = match Store::open(&path) {
+            Ok(_) => panic!("newer schema should be rejected"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, DbError::SchemaTooNew { found: 99, .. }));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn projects_agents_and_chats_round_trip() {
         let mut store = Store::memory().unwrap();
         let projects = store.projects().unwrap();
@@ -578,6 +828,81 @@ mod tests {
         assert_eq!(created.agent_id, agent.id);
         assert_eq!(created.title, "First chat");
         assert_eq!(created.turns, 0);
+    }
+
+    #[test]
+    fn crud_updates_and_deletes_with_guards() {
+        let mut store = Store::memory().unwrap();
+        let project = store.create_project("Work", "").unwrap();
+        let first = store
+            .create_agent(&project.id, "First", "lfm3:1.7b", &["*".to_string()])
+            .unwrap();
+        let second = store
+            .create_agent(&project.id, "Second", "lfm3:1.7b", &["calc.*".to_string()])
+            .unwrap();
+        let chat = store.create_chat(&project.id, &first.id, "Draft").unwrap();
+
+        store
+            .update_project(&project.id, "Work 2", "Context")
+            .unwrap();
+        assert_eq!(store.projects().unwrap().last().unwrap().name, "Work 2");
+        store
+            .update_agent_full(
+                &first.id,
+                "Analyst",
+                "model-x",
+                "Be exact.",
+                &["calc.*".to_string()],
+            )
+            .unwrap();
+        let agent = store
+            .agents(&project.id)
+            .unwrap()
+            .into_iter()
+            .find(|agent| agent.id == first.id)
+            .unwrap();
+        assert_eq!(agent.name, "Analyst");
+        assert_eq!(agent.model, "model-x");
+        assert_eq!(agent.instructions, "Be exact.");
+        store.rename_chat(&chat, "Renamed").unwrap();
+        assert_eq!(
+            store
+                .sessions()
+                .unwrap()
+                .into_iter()
+                .find(|session| session.id == chat)
+                .unwrap()
+                .title,
+            "Renamed"
+        );
+
+        assert!(store.delete_agent(&first.id).unwrap());
+        let moved = store
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .find(|session| session.id == chat)
+            .unwrap();
+        assert_eq!(moved.agent_id, second.id);
+        assert!(!store.delete_agent(&second.id).unwrap());
+        store.delete_chat(&chat).unwrap();
+        assert!(store.sessions().unwrap().iter().all(|s| s.id != chat));
+        assert!(store.delete_project(&project.id).unwrap());
+        assert_eq!(store.projects().unwrap().len(), 1);
+        assert!(!store.delete_project("now").unwrap());
+    }
+
+    #[test]
+    fn backup_creates_a_readable_copy() {
+        let dir = std::env::temp_dir().join(format!("now-db-backup-{}", std::process::id()));
+        let path = dir.join("backup.db");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut store = Store::memory().unwrap();
+        store.record("s", "2 + 2", "{}", "4").unwrap();
+        store.backup(&path).unwrap();
+        let copy = Store::open(&path).unwrap();
+        assert_eq!(copy.history("s", 10).unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
