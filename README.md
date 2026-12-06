@@ -88,7 +88,9 @@ now ask "ดูดวง 1992-08-08 16:49" --session default
   seeded `Direct` agent allows all tools.
 - A **chat** belongs to one project and one agent. Its turns are the transcript.
 - The desktop sidebar has project and agent pickers, a new-chat button, and the
-  chats for the selected project.
+  chats for the selected project. Projects, agents, and chats can be created,
+  edited, and deleted. The last project and the last agent are protected, and
+  every delete asks for confirmation.
 - The inspector edits the current agent's instructions and allowed tools. A tool
   outside the allowlist fails with a deterministic error instead of running.
 - Agent instructions and model are stored now. An LLM agent loop is not wired
@@ -99,21 +101,56 @@ now ask "ดูดวง 1992-08-08 16:49" --session default
 `now-desktop` is the native egui application. All icons are Lucide SVGs; the
 conversation folder uses the Material Icon Theme SVG.
 
-- Left sidebar: project and agent pickers, chats from SQLite, new chat.
-- Center: transcript, input, route and confidence per turn.
-- Right: agent instructions and tool allowlist, birthplace resolver, last route
-  JSON, tool catalog.
-- Thai text uses a bundled Noto Sans Thai font.
-- Lucide SVG icons and a Material folder icon are embedded in `crates/desktop/assets`.
-- State lives in `crates/desktop/src/lib.rs` and is tested headlessly. The app
-  shell is `crates/desktop/src/main.rs`.
+- Left sidebar: wordmark, new session, Agents / Tools / Places, and the
+  workspace tree. The selected workspace expands to its chats; each row is
+  clickable and named for screen readers.
+- Header: chat title, direct-mode badge, Chat / Trajectory tabs, workspace
+  settings, inspector toggle.
+- Center: transcript with right-aligned user bubbles, the direct tool row,
+  verbatim output, and a collapsible route detail. A turn rail on the right
+  jumps to any turn.
+- Composer: slash and @ tokens render as chips with a remove button, a slash
+  menu inserts real command templates, `+` offers the same commands, the agent
+  picker switches agents, and Enter sends while Shift+Enter adds a line.
+- Trajectory: filter chips, search, a per-turn lane strip, and log rows with
+  domain badges.
+- Right dock: agent editor, last route JSON, offline birthplace resolver, and
+  the tool catalog.
+- Thai text uses a bundled Noto Sans Thai font. The window icon is a PNG, and
+  the executable icon and version metadata come from `build.rs` / `winres`.
+- UI code lives in `crates/desktop/src/app` and is part of the library, so the
+  whole shell can be driven without a window. `crates/desktop/src/main.rs` only
+  calls `app::run`.
 
 ```text
 cargo run -p now-desktop
 ```
 
-The UI uses the same router and the same `.now/now.db` store as the CLI, so a
+The UI uses the same router and the same per-user SQLite store as the CLI, so a
 place or turn saved in one appears in the other. It is not a mock.
+
+### Headless UI tests
+
+`egui_kittest` drives the real widgets through AccessKit. No window, no
+SendKeys, no screenshot diff:
+
+```text
+cargo test -p now-desktop --test ui
+```
+
+The tests cover creating a chat, sending a direct expression, chip removal,
+slash templates, Enter vs Shift+Enter, tab switching, both delete
+confirmations, the last-project guard, and inspector navigation. The harness
+fails on any interactive widget without an accessible name.
+
+A wgpu renderer is also available for inspection without a desktop window:
+
+```text
+cargo test -p now-desktop --test ui headless_screenshots -- --ignored
+```
+
+It writes `.artifacts/headless-*.png` for the empty state, slash menu, chips,
+chat, and trajectory.
 
 ## Workspace
 
@@ -137,7 +174,11 @@ astro. `agent` composes detectors, router, geo, and registry. `cli` and
 
 ## Sessions and storage
 
-`now ask` stores each turn in `.now/now.db` unless `--no-db` is passed.
+`now ask` stores each turn unless `--no-db` is passed. The default database is
+`%LOCALAPPDATA%\now\now.db` on Windows and
+`$XDG_DATA_HOME/now/now.db` (or `~/.local/share/now/now.db`) elsewhere.
+`NOW_DB` overrides it next to every command that has no `--db` flag. On the first
+run, a legacy workspace `.now/now.db` is copied to the per-user path.
 
 ```text
 now ask "solve x^2 - 1 = 0" --session work
@@ -147,8 +188,9 @@ now history --session work
 
 Tables are STRICT and WAL: `projects`, `agents`, `sessions` (chats), `turns`,
 and `profiles`. Each chat records its project and agent. The database stores raw
-input, route JSON, answer, sequence, and the agent allowlist. The router stays
-pure.
+input, route JSON, answer, sequence, and the agent allowlist. The schema has a
+`PRAGMA user_version` guard and rejects a database written by a newer build.
+`now backup <path>` writes a consistent `VACUUM INTO` copy.
 
 ## Kernel determinism
 
@@ -195,12 +237,32 @@ Accuracy: about 0.1 degrees for the Sun and Moon and 0.2 to 2.5 degrees for the
 planets inside 1850 to 2150. Pluto uses a fallback. A birth within a few hours of
 a solar term can change the BaZi month pillar.
 
+## Install and release
+
+Build the Windows package:
+
+```text
+powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1
+```
+
+The script writes `dist/now-<version>-windows-x64.zip` with `now.exe`,
+`now-desktop.exe`, the README, and the license. `now version` prints the build
+version. The desktop window title, app icon, and footer carry the same version.
+
+Data is per user, not per working directory. Back up before upgrading:
+
+```text
+now backup C:\Users\me\now-backup.db
+```
+
 ## Verify
 
 ```text
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test -p now-desktop --test ui  # headless egui shell
+cargo build --release -p now-cli -p now-desktop
 cargo test -- --ignored   # live Ollama replay, needs ollama serve
 ```
 

@@ -56,3 +56,19 @@ cargo run -p now-cli -- demo
   means every tool. Do not bypass it in UI code.
 - Desktop icons are Lucide SVGs in `crates/desktop/assets/icons` plus the
   Material folder SVG. Keep the assets and the `icons.rs` map in sync.
+
+- CRUD guardrails: the last project and the last agent in a project cannot be
+  deleted. Deleting an agent reassigns its chats. Deleting a project deletes its
+  chats, turns, profiles, and agents. Deleting a chat deletes its turns and
+  birthplace. Keep the confirmation dialog for every delete.
+
+- The desktop shell lives in `crates/desktop/src/app` inside the library, so
+  `egui_kittest` can drive it headlessly. `main.rs` only calls `app::run`.
+  Keep new UI code out of the binary target.
+- Every icon-only control needs an accessible name. The headless harness fails
+  on unnamed widgets, which is the delivery gate for the UI.
+- Composer tokens (`/command`, `@mention`) render as chips with a remove
+  button. A new session clears the draft.
+- Refresh the headless screenshots with
+  `cargo test -p now-desktop --test ui headless_screenshots -- --ignored`.
+  Inspect them before claiming a UI change is done.

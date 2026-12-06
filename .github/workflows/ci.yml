@@ -16,3 +16,19 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: cargo test -p now-desktop --test ui
+
+      - run: cargo build --release -p now-cli -p now-desktop
+
+  windows-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release -p now-cli -p now-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: now-windows-x64
+          path: |
+            target/release/now.exe
+            target/release/now-desktop.exe

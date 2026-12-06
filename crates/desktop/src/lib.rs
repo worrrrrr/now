@@ -1,6 +1,6 @@
 //! Desktop application state, independent of egui so it can be tested headlessly.
 
-use std::path::PathBuf;
+pub mod app;
 
 use now_agent::{Options, Router};
 use now_context::{Context, Domain};
@@ -31,8 +31,13 @@ pub struct AppState {
     pub agents: Vec<AgentInfo>,
     pub project_id: String,
     pub agent_id: String,
+    pub project_name: String,
+    pub project_instructions: String,
+    pub agent_name: String,
+    pub agent_model: String,
     pub agent_instructions: String,
     pub agent_tools: Vec<String>,
+    pub chat_title_input: String,
     pub session: String,
     pub sessions: Vec<SessionView>,
     pub turns: Vec<TurnView>,
@@ -48,8 +53,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new() -> Self {
-        let path = PathBuf::from(".now/now.db");
-        match Store::open(&path) {
+        match Store::open_default() {
             Ok(store) => Self::with_store(store),
             Err(error) => {
                 let mut state = Self::empty();
@@ -74,8 +78,13 @@ impl AppState {
             agents: Vec::new(),
             project_id: String::new(),
             agent_id: String::new(),
+            project_name: String::new(),
+            project_instructions: String::new(),
+            agent_name: String::new(),
+            agent_model: String::new(),
             agent_instructions: String::new(),
             agent_tools: Vec::new(),
+            chat_title_input: String::new(),
             session: String::new(),
             sessions: Vec::new(),
             turns: Vec::new(),
@@ -161,11 +170,28 @@ impl AppState {
             .iter()
             .find(|agent| agent.id == self.agent_id)
             .cloned();
+        self.project_name = self
+            .current_project()
+            .map(|project| project.name.clone())
+            .unwrap_or_default();
+        self.project_instructions = self
+            .current_project()
+            .map(|project| project.instructions.clone())
+            .unwrap_or_default();
+        self.agent_name = current
+            .as_ref()
+            .map(|agent| agent.name.clone())
+            .unwrap_or_default();
+        self.agent_model = current
+            .as_ref()
+            .map(|agent| agent.model.clone())
+            .unwrap_or_default();
         self.agent_instructions = current
             .as_ref()
             .map(|agent| agent.instructions.clone())
             .unwrap_or_default();
         self.agent_tools = current.map(|agent| agent.tools).unwrap_or_default();
+        self.chat_title_input = self.chat_title();
 
         self.place = if self.session.is_empty() {
             None
@@ -315,19 +341,119 @@ impl AppState {
         }
     }
 
+    pub fn save_project(&mut self) {
+        if self.project_name.trim().is_empty() {
+            self.notice = Some("Project name cannot be empty.".to_string());
+            return;
+        }
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        match store.update_project(
+            &self.project_id,
+            self.project_name.trim(),
+            &self.project_instructions,
+        ) {
+            Ok(()) => {
+                self.notice = Some("Project saved".to_string());
+                self.reload();
+            }
+            Err(error) => self.notice = Some(format!("could not save project: {error}")),
+        }
+    }
+
+    pub fn delete_project(&mut self) {
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        match store.delete_project(&self.project_id) {
+            Ok(true) => {
+                self.session.clear();
+                self.project_id.clear();
+                self.notice = Some("Project deleted".to_string());
+                self.reload();
+            }
+            Ok(false) => self.notice = Some("Keep at least one project.".to_string()),
+            Err(error) => self.notice = Some(format!("could not delete project: {error}")),
+        }
+    }
+
     pub fn save_agent(&mut self) {
+        if self.agent_name.trim().is_empty() {
+            self.notice = Some("Agent name cannot be empty.".to_string());
+            return;
+        }
         let Some(agent) = self.current_agent().cloned() else {
             return;
         };
         let Some(store) = &mut self.store else {
             return;
         };
-        match store.update_agent(&agent.id, &self.agent_instructions, &self.agent_tools) {
+        match store.update_agent_full(
+            &agent.id,
+            self.agent_name.trim(),
+            self.agent_model.trim(),
+            &self.agent_instructions,
+            &self.agent_tools,
+        ) {
             Ok(()) => {
                 self.notice = Some("Agent saved".to_string());
                 self.reload();
             }
             Err(error) => self.notice = Some(format!("could not save agent: {error}")),
+        }
+    }
+
+    pub fn delete_agent(&mut self) {
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        match store.delete_agent(&self.agent_id) {
+            Ok(true) => {
+                self.notice = Some("Agent deleted".to_string());
+                self.agent_id.clear();
+                self.reload();
+            }
+            Ok(false) => self.notice = Some("Keep at least one agent per project.".to_string()),
+            Err(error) => self.notice = Some(format!("could not delete agent: {error}")),
+        }
+    }
+
+    pub fn save_chat_title(&mut self) {
+        if self.session.is_empty() {
+            return;
+        }
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        let title = self.chat_title_input.trim();
+        if title.is_empty() {
+            self.notice = Some("Chat title cannot be empty.".to_string());
+            return;
+        }
+        match store.rename_chat(&self.session, title) {
+            Ok(()) => {
+                self.notice = Some("Chat saved".to_string());
+                self.reload();
+            }
+            Err(error) => self.notice = Some(format!("could not save chat: {error}")),
+        }
+    }
+
+    pub fn delete_chat(&mut self) {
+        if self.session.is_empty() {
+            return;
+        }
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        match store.delete_chat(&self.session) {
+            Ok(()) => {
+                self.notice = Some("Chat deleted".to_string());
+                self.session.clear();
+                self.reload();
+            }
+            Err(error) => self.notice = Some(format!("could not delete chat: {error}")),
         }
     }
 
@@ -342,6 +468,7 @@ impl AppState {
         match store.create_chat(&self.project_id, &self.agent_id, "New chat") {
             Ok(id) => {
                 self.session = id;
+                self.input.clear();
                 self.reload();
             }
             Err(error) => self.notice = Some(format!("could not create chat: {error}")),
@@ -553,6 +680,60 @@ mod tests {
         state.submit();
         assert_eq!(state.last_status, 1);
         assert!(state.turns[0].answer.contains("not enabled"));
+    }
+
+    #[test]
+    fn project_agent_and_chat_crud_round_trip() {
+        let mut state = state();
+        state.create_project();
+        assert_eq!(state.projects.len(), 2);
+        assert_eq!(state.agents.len(), 1);
+
+        state.project_name = "Work".to_string();
+        state.project_instructions = "Work context".to_string();
+        state.save_project();
+        assert_eq!(state.current_project().unwrap().name, "Work");
+
+        state.agent_name = "Analyst".to_string();
+        state.agent_model = "model-x".to_string();
+        state.agent_instructions = "Be exact.".to_string();
+        state.save_agent();
+        assert_eq!(state.current_agent().unwrap().name, "Analyst");
+
+        state.input = "draft".to_string();
+        state.new_session();
+        assert!(
+            state.input.is_empty(),
+            "a new chat starts with an empty draft"
+        );
+        let chat = state.session.clone();
+        assert!(!chat.is_empty());
+        state.input = "2 + 2".to_string();
+        state.submit();
+        state.chat_title_input = "Renamed".to_string();
+        state.save_chat_title();
+        assert_eq!(state.chat_title(), "Renamed");
+
+        state.delete_chat();
+        assert!(state.sessions.iter().all(|session| session.id != chat));
+        state.delete_project();
+        assert_eq!(state.projects.len(), 1);
+        state.delete_project();
+        assert!(
+            state
+                .notice
+                .as_ref()
+                .unwrap()
+                .contains("at least one project")
+        );
+        state.delete_agent();
+        assert!(
+            state
+                .notice
+                .as_ref()
+                .unwrap()
+                .contains("at least one agent")
+        );
     }
 
     #[test]
