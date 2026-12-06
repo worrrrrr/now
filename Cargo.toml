@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/context", "crates/calc", "crates/astro", "crates/command", "crates/agent", "crates/db", "crates/cli"]
-default-members = [".", "crates/context", "crates/calc", "crates/astro", "crates/command", "crates/agent", "crates/db", "crates/cli"]
+members = ["crates/context", "crates/geo", "crates/desktop", "crates/calc", "crates/astro", "crates/command", "crates/agent", "crates/db", "crates/cli"]
+default-members = [".", "crates/context", "crates/geo", "crates/desktop", "crates/calc", "crates/astro", "crates/command", "crates/agent", "crates/db", "crates/cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,8 @@ num-bigint = "0.4"
 num-integer = "0.1"
 num-rational = "0.4"
 num-traits = "0.2"
+cities = "0.2"
+tzf-rs = { version = "2.3", default-features = false, features = ["bundled"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 rust_decimal = { version = "1.43", features = ["maths", "serde"] }
 serde = { version = "1", features = ["derive"] }

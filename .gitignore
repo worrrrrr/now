@@ -26,3 +26,6 @@ rustc-ice-*.txt
 # now run artifacts
 .now/
 
+
+# local UI screenshots and QA artifacts
+.artifacts/

@@ -1,26 +1,24 @@
 # now
 
-A deterministic agent kernel in Rust, a zero-token router, exact math, and four
-astrology engines.
-
-Text input is normalised, matched by deterministic detectors, routed to a tool,
-and answered without calling a model. The kernel can still run LLM agents, but
-that is a separate path. Model calls are journaled and replayable.
+A deterministic personal OS in Rust. Text input is normalised, matched by
+deterministic detectors, routed to a tool, and answered without calling a model.
+The kernel can still run LLM agents, but that is a separate path. Model calls are
+journaled and replayable.
 
 ## Quick start
 
 ```text
 cargo run -p now-cli -- ask "แก้สมการ x^2 - 5*x + 6 = 0"
-cargo run -p now-cli -- ask "แยกตัวประกอบ x^3 - 6*x^2 + 11*x - 6"
-cargo run -p now-cli -- ask "9.8 - 9.11"
-cargo run -p now-cli -- ask "ดูดวง 1992-08-08 16:49" --tz Asia/Bangkok --lat 16.05 --lon 101.28
-cargo run -p now-cli -- route "1992-08-08 16:49"
+cargo run -p now-cli -- ask "ดูดวง 1992-08-08 16:49" --place Bangkok
+cargo run -p now-cli -- ask "ดูดวงที่เชียงใหม่ 1992-08-08 16:49"
+cargo run -p now-cli -- place set "Chiang Mai" --session me
+cargo run -p now-cli -- ask "ดูดวง 1992-08-08 16:49" --session me
 cargo run -p now-cli -- tools
-cargo run -p now-cli -- demo
+cargo run -p now-desktop
 ```
 
-The first three never touch a model. The astrology call runs the chart engine
-and prints its JSON.
+The math calls never touch a model. Astrology resolves the birthplace offline,
+then runs the chart engine.
 
 ## Zero-token pipeline
 
@@ -30,6 +28,7 @@ raw text
   -> slash command?            /calc, /astro execute directly (tier 0)
   -> detectors                 calc and astro inspect keywords and patterns (tier 1)
   -> router                    highest confidence, integer scores, margin check
+  -> place resolution          offline city -> lat/lon/timezone when astro needs it
   -> tool registry             typed args, pure execution
   -> answer                    text or JSON
 ```
@@ -38,44 +37,83 @@ Rules:
 
 - The router never calls a model. If nothing is confident, it clarifies.
 - Two candidates within 10 confidence points clarify instead of guessing.
-- A detector that needs birth data but gets none returns a typed list of missing
-  fields, not a fabricated chart.
+- Astro needs date, time, and a birthplace. Missing fields come back as a typed
+  list, never a fabricated chart.
 - Slash commands bypass detection entirely.
-- Session context carries `last_domain` so a follow-up can stay in the same
-  domain. The original input is kept verbatim.
+- Session context carries `last_domain` and a saved birthplace.
 
 Examples that route deterministically:
 
 | Input | Route |
 |---|---|
 | `2 + 2` | `calc.simplify` |
-| `9.8 - 9.11` | `calc.eval` → `0.69` |
-| `แก้สมการ x^2 - 5*x + 6 = 0` | `calc.solve` → `2, 3` |
+| `9.8 - 9.11` | `calc.eval` -> `0.69` |
+| `แก้สมการ x^2 - 5*x + 6 = 0` | `calc.solve` -> `2, 3` |
 | `แยกตัวประกอบ x^3 - 6*x^2 + 11*x - 6` | `calc.factor` |
-| `factorint 360` | `calc.factorint` → `2^3 * 3^2 * 5` |
-| `ดูดวง 1992-08-08 16:49` | `astro.western` |
+| `factorint 360` | `calc.factorint` -> `2^3 * 3^2 * 5` |
+| `ดูดวง 1992-08-08 16:49 --place Bangkok` | `astro.western` |
+| `ดูดวงที่เชียงใหม่ 1992-08-08 16:49` | `astro.western` + Chiang Mai |
 | `ba zi 1992-08-08 16:49` | `astro.bazi` |
 | `/astro hd --date ... --time ... --tz ... --lat ... --lon ...` | `astro.hd` |
+
+## Geo
+
+`crates/geo` bundles 10,596 cities with latitude, longitude, country, and
+elevation from the `cities` crate. Timezones come from `tzf-rs` polygon data.
+Both are compiled in. No HTTP, no API key, no model.
+
+- Exact city names, `City, Country`, and a Thai alias table (กรุงเทพ, เชียงใหม่,
+  ยะลา, ภูเก็ต, and the rest of the major cities).
+- Free text is scanned for Thai aliases and English place phrases such as
+  `born in Bangkok`.
+- Ambiguous names return a candidate list instead of a guess.
+- The resolved place is saved per session, so later charts need only the date
+  and time.
+
+```text
+now place                 # show the session birthplace
+now place set "Yala"      # resolve and save
+now ask "ดูดวง 1992-08-08 16:49" --session default
+```
+
+## Desktop UI
+
+`now-desktop` is a native egui application.
+
+- Left sidebar: conversations from SQLite, new conversation.
+- Center: transcript, input, route and confidence per turn.
+- Right: birthplace resolver, last route JSON, tool catalog.
+- Thai text uses a bundled Noto Sans Thai font.
+- State lives in `crates/desktop/src/lib.rs` and is tested headlessly. The app
+  shell is `crates/desktop/src/main.rs`.
+
+```text
+cargo run -p now-desktop
+```
+
+The UI uses the same router and SQLite store as the CLI. It is not a mock.
 
 ## Workspace
 
 | Path | Role |
 |---|---|
 | `src/` | deterministic kernel: scheduler, journal, replay |
-| `crates/context` | input normalisation, `Domain`, `Detector` contract, text helpers |
+| `crates/context` | input normalisation, `Domain`, `Detector` contract |
+| `crates/geo` | offline city gazetteer and timezone lookup |
 | `crates/calc` | detector, exact decimal engine, symbolic algebra, number theory |
 | `crates/astro` | detector, Western, Vedic, BaZi, Human Design charts |
 | `crates/command` | tool registry, typed execution, slash parser |
 | `crates/agent` | zero-token router: normalise, detect, validate, execute |
-| `crates/db` | SQLite sessions and turns for context and history |
+| `crates/db` | SQLite sessions, turns, and birthplace profile |
 | `crates/cli` | `now` binary |
+| `crates/desktop` | `now-desktop` egui application |
 
 Dependency direction is one way. Detectors live in their domain crates and
 implement a trait from `context`. `command` owns tools and depends on calc and
-astro. `agent` composes detectors, router, and registry. `cli` adds persistence
-and the kernel commands. No crate above `context` reads user text twice.
+astro. `agent` composes detectors, router, geo, and registry. `cli` and
+`desktop` add persistence and presentation.
 
-## Sessions
+## Sessions and storage
 
 `now ask` stores each turn in `.now/now.db` unless `--no-db` is passed.
 
@@ -85,9 +123,8 @@ now ask "2 + 2" --session work
 now history --session work
 ```
 
-The database is a host adapter. It stores the raw input, the route as JSON, the
-answer, and a sequence number. The core router stays pure and can run from any
-client.
+Tables are STRICT and WAL: `sessions`, `turns`, `profiles`. The database stores
+raw input, route JSON, answer, and sequence. The router stays pure.
 
 ## Kernel determinism
 
@@ -144,6 +181,7 @@ cargo test -- --ignored   # live Ollama replay, needs ollama serve
 
 - No LLM in the routing path. A semantic or LLM fallback would be an explicit
   later tier, never the default.
+- No online geocoding. The gazetteer is a fixed 10,596-city dataset.
 - No preemption or parallel threads in the kernel.
 - No capability model yet; the effect boundary is where it goes.
 - No multivariate CAS, complex numbers, or solver for systems.

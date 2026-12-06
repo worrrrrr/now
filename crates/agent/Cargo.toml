@@ -11,4 +11,6 @@ now-context = { path = "../context" }
 now-calc = { path = "../calc" }
 now-astro = { path = "../astro" }
 now-command = { path = "../command" }
+now-geo = { path = "../geo" }
 serde = { workspace = true }
+serde_json = { workspace = true }

@@ -16,6 +16,7 @@ pub struct Options {
     pub timezone: Option<String>,
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
+    pub place: Option<String>,
 }
 
 impl Options {
@@ -24,6 +25,7 @@ impl Options {
             timezone: Some(timezone.into()),
             latitude: Some(latitude),
             longitude: Some(longitude),
+            place: None,
         }
     }
 }
@@ -117,7 +119,7 @@ impl Router {
                         reason: "explicit slash command".to_string(),
                         args: invocation.args,
                     };
-                    self.validate(route, options)
+                    self.validate(route, options, input.text())
                 }
                 Ok(None) => self.detect(&input, context, options),
                 Err(error) => Decision::Clarify {
@@ -181,12 +183,58 @@ impl Router {
             };
         }
 
-        self.validate(Route::from_match(&top), options)
+        self.validate(Route::from_match(&top), options, input.text())
     }
 
-    fn validate(&self, mut route: Route, options: &Options) -> Decision {
+    fn validate(&self, mut route: Route, options: &Options, text: &str) -> Decision {
         if route.tool.starts_with("astro.") {
             let mut missing = Vec::new();
+            if let Some(place) = &options.place {
+                route
+                    .args
+                    .entry("place".to_string())
+                    .or_insert_with(|| place.clone());
+            }
+            let needs_coordinates = options.timezone.is_none()
+                || options.latitude.is_none()
+                || options.longitude.is_none();
+            let mut resolved_place = None;
+            if needs_coordinates {
+                if let Some(query) = options.place.as_deref() {
+                    match now_geo::resolve(query) {
+                        Ok(place) => resolved_place = Some(place),
+                        Err(error) => {
+                            return Decision::Clarify {
+                                reason: error.to_string(),
+                                candidates: Vec::new(),
+                            };
+                        }
+                    }
+                } else if let Some(place) = now_geo::find_in_text(text) {
+                    resolved_place = Some(place);
+                }
+            }
+            if let Some(place) = resolved_place {
+                route
+                    .args
+                    .entry("place".to_string())
+                    .or_insert_with(|| place.label());
+                if options.timezone.is_none() {
+                    route.args.entry("tz".to_string()).or_insert(place.timezone);
+                }
+                if options.latitude.is_none() {
+                    route
+                        .args
+                        .entry("lat".to_string())
+                        .or_insert_with(|| format!("{:.6}", place.latitude));
+                }
+                if options.longitude.is_none() {
+                    route
+                        .args
+                        .entry("lon".to_string())
+                        .or_insert_with(|| format!("{:.6}", place.longitude));
+                }
+            }
             for key in ["date", "time"] {
                 if !route.args.contains_key(key) {
                     missing.push(key.to_string());
@@ -251,6 +299,56 @@ impl Route {
             confidence: matched.confidence,
             reason: matched.reason.clone(),
             args: matched.args.clone(),
+        }
+    }
+}
+
+impl Outcome {
+    /// Stable JSON for persistence and the route inspector.
+    pub fn route_json(&self) -> serde_json::Value {
+        match self {
+            Self::Resolved { route, .. } | Self::Failed { route, .. } => {
+                serde_json::to_value(route).unwrap_or(serde_json::Value::Null)
+            }
+            Self::Clarify { reason, candidates } => serde_json::json!({
+                "decision": "clarify",
+                "reason": reason,
+                "candidates": candidates,
+            }),
+            Self::NeedsInput { tool, missing } => serde_json::json!({
+                "decision": "needs_input",
+                "domain": if tool.starts_with("astro.") { "astro" } else { "calc" },
+                "tool": tool,
+                "missing": missing,
+            }),
+        }
+    }
+
+    pub fn answer(&self) -> String {
+        match self {
+            Self::Resolved { output, .. } => output.text.clone(),
+            Self::Failed { message, .. } => format!("error: {message}"),
+            Self::Clarify { reason, .. } => format!("clarify: {reason}"),
+            Self::NeedsInput { missing, .. } => format!("missing: {}", missing.join(", ")),
+        }
+    }
+
+    pub fn route_line(&self) -> String {
+        match self {
+            Self::Resolved { route, .. } | Self::Failed { route, .. } => format!(
+                "{}  confidence={}  source={}  reason={}",
+                route.tool, route.confidence, route.source, route.reason
+            ),
+            Self::Clarify { reason, .. } => format!("clarify  reason={reason}"),
+            Self::NeedsInput { tool, .. } => format!("{tool}  needs input"),
+        }
+    }
+
+    pub fn status_code(&self) -> u8 {
+        match self {
+            Self::Resolved { .. } => 0,
+            Self::Failed { .. } => 1,
+            Self::Clarify { .. } | Self::NeedsInput { .. } => 2,
         }
     }
 }
@@ -326,6 +424,22 @@ mod tests {
         let json = output.json.expect("chart json");
         assert_eq!(json["track"], "western");
         assert_eq!(json["positions"].as_array().unwrap().len(), 12);
+    }
+
+    #[test]
+    fn place_name_fills_coordinates_from_the_dataset() {
+        let router = Router::new();
+        let outcome = router.answer(
+            "ดูดวงที่เชียงใหม่ 1992-08-08 16:49",
+            &Context::default(),
+            &Options::default(),
+        );
+        let Outcome::Resolved { route, output } = outcome else {
+            panic!("expected resolved astro route");
+        };
+        assert!(route.args["place"].contains("Chiang Mai"));
+        assert_eq!(route.args["tz"], "Asia/Bangkok");
+        assert_eq!(output.json.unwrap()["track"], "western");
     }
 
     #[test]

@@ -214,3 +214,94 @@ fn demo_command_prints_pass() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("PASS"), "unexpected output:\n{stdout}");
 }
+
+#[test]
+fn ask_resolves_place_to_lat_lon_and_timezone() {
+    let output = run_output(&[
+        "ask",
+        "ดูดวง 1992-08-08 16:49",
+        "--place",
+        "Bangkok",
+        "--no-db",
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("astro.western"), "{stdout}");
+    assert!(stdout.contains("\"sign\": \"Leo\""), "{stdout}");
+}
+
+#[test]
+fn ask_finds_a_thai_city_inside_the_sentence() {
+    let output = run_output(&["ask", "ดูดวงที่เชียงใหม่ 1992-08-08 16:49", "--no-db"]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("astro.western"), "{stdout}");
+}
+
+#[test]
+fn saved_place_is_reused_for_later_turns() {
+    let dir = std::env::temp_dir().join(format!("now-cli-place-{}", std::process::id()));
+    let db = dir.join("now.db");
+    let db_text = db.to_string_lossy().to_string();
+
+    let first = run_output(&[
+        "ask",
+        "ดูดวง 1992-08-08 16:49",
+        "--place",
+        "Chiang Mai",
+        "--session",
+        "geo",
+        "--db",
+        &db_text,
+    ]);
+    assert!(
+        first.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+
+    let second = run_output(&[
+        "ask",
+        "ดูดวง 1992-08-08 16:49",
+        "--session",
+        "geo",
+        "--db",
+        &db_text,
+    ]);
+    assert!(
+        second.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&second.stdout);
+    assert!(stdout.contains("astro.western"), "{stdout}");
+
+    let place = run_output(&["place", "--session", "geo", "--db", &db_text]);
+    assert!(place.status.success());
+    let stdout = String::from_utf8_lossy(&place.stdout);
+    assert!(stdout.contains("Chiang Mai, Thailand"), "{stdout}");
+    assert!(stdout.contains("Asia/Bangkok"), "{stdout}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn unknown_place_is_an_error() {
+    let output = run_output(&[
+        "ask",
+        "ดูดวง 1992-08-08 16:49",
+        "--place",
+        "Nowhereville",
+        "--no-db",
+    ]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unknown place"), "{stderr}");
+}

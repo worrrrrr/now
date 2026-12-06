@@ -16,4 +16,5 @@ now-agent = { path = "../agent" }
 now-command = { path = "../command" }
 now-context = { path = "../context" }
 now-db = { path = "../db" }
+now-geo = { path = "../geo" }
 serde_json = { workspace = true }

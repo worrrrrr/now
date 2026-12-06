@@ -6,10 +6,10 @@ use now::effect::{CannedProvider, DriftProvider, Provider};
 use now::ollama::Ollama;
 use now::scenario::DEFAULT_MODEL;
 use now::store;
-use now_agent::{Decision, Options, Outcome, Router};
+use now_agent::{Decision, Options, Router};
 use now_command::parse_slash;
 use now_context::{Context, Domain};
-use now_db::Store;
+use now_db::{Profile, Store};
 
 const DEMO_GOAL: &str = "Ship a deterministic agent kernel";
 const DEFAULT_GOAL: &str = "Draft a three-step plan for shipping a deterministic agent kernel.";
@@ -57,6 +57,7 @@ fn dispatch(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Some("history") => history_command(&args[1..]).map(|()| ExitCode::SUCCESS),
+        Some("place") => place_command(&args[1..]).map(|()| ExitCode::SUCCESS),
         Some(other) => Err(format!("unknown command `{other}`; try `now help`")),
     }
 }
@@ -80,6 +81,7 @@ struct AskArgs {
     db: PathBuf,
     json: bool,
     no_db: bool,
+    place: Option<String>,
 }
 
 fn parse_ask_args(args: &[String]) -> Result<AskArgs, String> {
@@ -91,6 +93,7 @@ fn parse_ask_args(args: &[String]) -> Result<AskArgs, String> {
     let mut db = PathBuf::from(".now/now.db");
     let mut json = false;
     let mut no_db = false;
+    let mut place = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -111,6 +114,7 @@ fn parse_ask_args(args: &[String]) -> Result<AskArgs, String> {
             }
             "--session" => session = flag_value(args, &mut index, "--session")?,
             "--db" => db = PathBuf::from(flag_value(args, &mut index, "--db")?),
+            "--place" => place = Some(flag_value(args, &mut index, "--place")?),
             "--json" => json = true,
             "--no-db" => no_db = true,
             other if other.starts_with("--") => {
@@ -129,22 +133,53 @@ fn parse_ask_args(args: &[String]) -> Result<AskArgs, String> {
             timezone,
             latitude,
             longitude,
+            place: None,
         },
         session,
         db,
         json,
         no_db,
+        place,
     })
 }
 
 fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     let args = parse_ask_args(args)?;
     let router = Router::new();
-    let store = if args.no_db {
+    let mut store = if args.no_db {
         None
     } else {
         Some(Store::open(&args.db).map_err(|error| error.to_string())?)
     };
+
+    let mut options = args.options;
+    if let Some(query) = &args.place {
+        let place = now_geo::resolve(query).map_err(|error| error.to_string())?;
+        options.timezone.get_or_insert(place.timezone.clone());
+        options.latitude.get_or_insert(place.latitude);
+        options.longitude.get_or_insert(place.longitude);
+        options.place = Some(place.label());
+        if let Some(store) = &mut store {
+            let profile = Profile {
+                place: place.label(),
+                timezone: place.timezone,
+                latitude: place.latitude,
+                longitude: place.longitude,
+            };
+            store
+                .save_profile(&args.session, &profile)
+                .map_err(|error| error.to_string())?;
+        }
+    } else if let Some(store) = &store
+        && let Some(profile) = store
+            .profile(&args.session)
+            .map_err(|error| error.to_string())?
+    {
+        options.timezone.get_or_insert(profile.timezone);
+        options.latitude.get_or_insert(profile.latitude);
+        options.longitude.get_or_insert(profile.longitude);
+        options.place = Some(profile.place);
+    }
 
     let context = match &store {
         Some(store) => Context {
@@ -157,11 +192,16 @@ fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         None => Context::default(),
     };
 
-    let outcome = router.answer(&args.input, &context, &args.options);
-    let (route_json, text, code) = render_outcome(&outcome);
+    let outcome = router.answer(&args.input, &context, &options);
+    let route_json = outcome.route_json().to_string();
+    let text = outcome.answer();
+    let code = match outcome.status_code() {
+        0 => ExitCode::SUCCESS,
+        1 => ExitCode::FAILURE,
+        _ => ExitCode::from(2),
+    };
 
-    if let Some(store) = store {
-        let mut store = store;
+    if let Some(store) = &mut store {
         store
             .record(&args.session, &args.input, &route_json, &text)
             .map_err(|error| error.to_string())?;
@@ -179,7 +219,7 @@ fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             .map_err(|error| error.to_string())?
         );
     } else {
-        println!("{}", render_route_line(&outcome));
+        println!("route   {}", outcome.route_line());
         println!("answer  {text}");
     }
     Ok(code)
@@ -232,59 +272,6 @@ fn route_command(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-fn render_outcome(outcome: &Outcome) -> (String, String, ExitCode) {
-    match outcome {
-        Outcome::Resolved { route, output } => (
-            serde_json::to_string(route).unwrap_or_else(|_| "{}".to_string()),
-            output.text.clone(),
-            ExitCode::SUCCESS,
-        ),
-        Outcome::Failed { route, message } => (
-            serde_json::to_string(route).unwrap_or_else(|_| "{}".to_string()),
-            format!("error: {message}"),
-            ExitCode::FAILURE,
-        ),
-        Outcome::Clarify { reason, candidates } => {
-            let tools = candidates
-                .iter()
-                .map(|candidate| candidate.tool.clone())
-                .collect::<Vec<_>>();
-            (
-                serde_json::json!({
-                    "decision": "clarify",
-                    "reason": reason,
-                    "candidates": tools,
-                })
-                .to_string(),
-                format!("clarify: {reason}"),
-                ExitCode::from(2),
-            )
-        }
-        Outcome::NeedsInput { tool, missing } => (
-            serde_json::json!({
-                "decision": "needs_input",
-                "domain": if tool.starts_with("astro.") { "astro" } else { "calc" },
-                "tool": tool,
-                "missing": missing,
-            })
-            .to_string(),
-            format!("missing: {}", missing.join(", ")),
-            ExitCode::from(2),
-        ),
-    }
-}
-
-fn render_route_line(outcome: &Outcome) -> String {
-    match outcome {
-        Outcome::Resolved { route, .. } | Outcome::Failed { route, .. } => format!(
-            "route   {}  confidence={}  source={}  reason={}",
-            route.tool, route.confidence, route.source, route.reason
-        ),
-        Outcome::Clarify { reason, .. } => format!("route   clarify  reason={reason}"),
-        Outcome::NeedsInput { tool, .. } => format!("route   {tool}  needs input"),
-    }
-}
-
 fn decision_json(decision: &Decision) -> serde_json::Value {
     match decision {
         Decision::Execute(route) => serde_json::json!({
@@ -302,6 +289,61 @@ fn decision_json(decision: &Decision) -> serde_json::Value {
             "missing": missing,
         }),
     }
+}
+
+fn place_command(args: &[String]) -> Result<(), String> {
+    let mut session = "default".to_string();
+    let mut db = PathBuf::from(".now/now.db");
+    let mut set = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--session" => session = flag_value(args, &mut index, "--session")?,
+            "--db" => db = PathBuf::from(flag_value(args, &mut index, "--db")?),
+            "set" => {
+                let mut parts = Vec::new();
+                index += 1;
+                while index < args.len() && !args[index].starts_with("--") {
+                    parts.push(args[index].clone());
+                    index += 1;
+                }
+                if parts.is_empty() {
+                    return Err("place set needs a place name".to_string());
+                }
+                set = Some(parts.join(" "));
+                index -= 1;
+            }
+            other => return Err(format!("unknown place option '{other}'")),
+        }
+        index += 1;
+    }
+
+    let mut store = Store::open(&db).map_err(|error| error.to_string())?;
+    if let Some(query) = set {
+        let place = now_geo::resolve(&query).map_err(|error| error.to_string())?;
+        let profile = Profile {
+            place: place.label(),
+            timezone: place.timezone.clone(),
+            latitude: place.latitude,
+            longitude: place.longitude,
+        };
+        store
+            .save_profile(&session, &profile)
+            .map_err(|error| error.to_string())?;
+        println!(
+            "saved  {}  {:.4}, {:.4}  {}",
+            profile.place, profile.latitude, profile.longitude, profile.timezone
+        );
+        return Ok(());
+    }
+    match store.profile(&session).map_err(|error| error.to_string())? {
+        Some(profile) => println!(
+            "{}  {:.4}, {:.4}  {}",
+            profile.place, profile.latitude, profile.longitude, profile.timezone
+        ),
+        None => println!("no saved place for session '{session}'"),
+    }
+    Ok(())
 }
 
 fn history_command(args: &[String]) -> Result<(), String> {
@@ -469,7 +511,9 @@ usage:
       --db PATH                           SQLite path (default .now/now.db)
       --json                              print route and answer as JSON
       --no-db                             do not persist this turn
+      --place NAME                        resolve lat/lon and timezone offline
   now route <text> [options]                show the decision only
+  now place [set <name>] [--session NAME]   show or save the session birthplace
   now tools                                 list deterministic tools
   now history [--session NAME] [--limit N] [--db PATH]
   now calc <expr>                           symbolic simplify (exact)
