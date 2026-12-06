@@ -8,6 +8,9 @@ journaled and replayable.
 ## Quick start
 
 ```text
+cargo run -p now-server                       # API + built web UI on :8787
+cd apps/web && bun install && bun run dev     # web UI on :5173 with API proxy
+
 cargo run -p now-cli -- ask "แก้สมการ x^2 - 5*x + 6 = 0"
 cargo run -p now-cli -- ask "ดูดวง 1992-08-08 16:49" --place Bangkok
 cargo run -p now-cli -- ask "ดูดวงที่เชียงใหม่ 1992-08-08 16:49"
@@ -76,9 +79,37 @@ now place set "Yala"      # resolve and save
 now ask "ดูดวง 1992-08-08 16:49" --session default
 ```
 
+## Web UI
+
+`apps/web` is the primary surface: SvelteKit 3, Tailwind CSS 4,
+`@lucide/svelte` SVG icons, and `@sveltejs/adapter-static`.
+
+- Left icon rail, conversation sidebar with amber folder icons (open folder for
+  the active conversation), search, new conversation.
+- Center transcript with route chips, confidence, Thai-aware composer, starter
+  cards, and dedicated result cards. Exact math results are large and copyable;
+  astrology answers render Sun, Moon, Ascendant, 12 positions, chart notes,
+  aspects, and collapsible raw JSON.
+- Right inspector with Route, Place, and Tools tabs. Place resolves offline and
+  shows latitude, longitude, and timezone.
+- Dark design tokens in `src/routes/layout.css`; Inter and Noto Sans Thai are
+  bundled with Fontsource.
+- Narrow windows show the inspector as an overlay; the folder sidebar behaves
+  the same way below 900 px.
+
+```text
+cargo run -p now-server                  # serves apps/web/build and /api
+cd apps/web && bun run dev               # dev server with /api proxy
+cd apps/web && bun run check && bun run build
+```
+
+The Rust server is thin: it owns SQLite, geocoding, the router, and tool
+execution, then returns JSON. The web app never re-implements routing and never
+calls a model.
+
 ## Desktop UI
 
-`now-desktop` is a native egui application.
+`now-desktop` remains as a native egui alternative.
 
 - Left sidebar: conversations from SQLite, new conversation.
 - Center: transcript, input, route and confidence per turn.
@@ -108,6 +139,8 @@ place or turn saved in one appears in the other. It is not a mock.
 | `crates/db` | SQLite sessions, turns, and birthplace profile |
 | `crates/cli` | `now` binary |
 | `crates/desktop` | `now-desktop` egui application |
+| `crates/server` | `now-server` HTTP API and static host |
+| `apps/web` | SvelteKit 3 web UI |
 
 Dependency direction is one way. Detectors live in their domain crates and
 implement a trait from `context`. `command` owns tools and depends on calc and
@@ -183,6 +216,7 @@ cargo test -- --ignored   # live Ollama replay, needs ollama serve
 - No LLM in the routing path. A semantic or LLM fallback would be an explicit
   later tier, never the default.
 - No online geocoding. The gazetteer is a fixed 10,596-city dataset.
+- No authentication. The server binds to 127.0.0.1 for a single local user.
 - No preemption or parallel threads in the kernel.
 - No capability model yet; the effect boundary is where it goes.
 - No multivariate CAS, complex numbers, or solver for systems.

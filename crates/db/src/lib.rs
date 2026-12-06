@@ -225,6 +225,32 @@ impl Store {
         Ok(profile)
     }
 
+    pub fn ensure_session(&mut self, session: &str) -> Result<(), DbError> {
+        self.connection.execute(
+            "INSERT OR IGNORE INTO sessions(id) VALUES (?1)",
+            params![session],
+        )?;
+        Ok(())
+    }
+
+    /// Create the next free `session-N` and return its id.
+    pub fn new_session(&mut self) -> Result<String, DbError> {
+        let mut index = self.sessions()?.len() + 1;
+        loop {
+            let candidate = format!("session-{index}");
+            let exists: i64 = self.connection.query_row(
+                "SELECT COUNT(*) FROM sessions WHERE id = ?1",
+                params![candidate],
+                |row| row.get(0),
+            )?;
+            if exists == 0 {
+                self.ensure_session(&candidate)?;
+                return Ok(candidate);
+            }
+            index += 1;
+        }
+    }
+
     pub fn last_domain(&self, session: &str) -> Result<Option<String>, DbError> {
         let route: Option<String> = self
             .connection
