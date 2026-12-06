@@ -91,7 +91,8 @@ now ask "ดูดวง 1992-08-08 16:49" --session default
 cargo run -p now-desktop
 ```
 
-The UI uses the same router and SQLite store as the CLI. It is not a mock.
+The UI uses the same router and the same `.now/now.db` store as the CLI, so a
+place or turn saved in one appears in the other. It is not a mock.
 
 ## Workspace
 

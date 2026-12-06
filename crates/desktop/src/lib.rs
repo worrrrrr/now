@@ -39,7 +39,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new() -> Self {
-        let path = PathBuf::from(".now/desktop.db");
+        let path = PathBuf::from(".now/now.db");
         match Store::open(&path) {
             Ok(store) => Self::with_store(store),
             Err(error) => {
