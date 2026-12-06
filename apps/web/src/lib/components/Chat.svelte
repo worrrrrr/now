@@ -3,7 +3,6 @@
 		ArrowUp,
 		Calculator,
 		Compass,
-		FolderOpen,
 		Grid2X2,
 		Orbit,
 		Sparkles,
@@ -66,8 +65,8 @@
 <section class="flex min-w-0 flex-1 flex-col">
 	<header class="flex h-[54px] shrink-0 items-center justify-between border-b border-line-soft/80 bg-panel/30 px-5 backdrop-blur">
 		<div class="flex min-w-0 items-center gap-2.5">
-			<span class="grid size-7 place-items-center rounded-lg bg-amber-400/12 text-amber-400">
-				<FolderOpen class="size-4" strokeWidth={1.9} />
+			<span class="grid size-7 place-items-center rounded-lg bg-amber-400/10">
+				<img src="/icons/folder-messages.svg" alt="" class="size-[18px]" />
 			</span>
 			<div class="min-w-0">
 				<div class="truncate text-[13px] font-semibold text-ink">{session}</div>

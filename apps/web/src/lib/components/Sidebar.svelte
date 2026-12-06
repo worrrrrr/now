@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Folder, FolderOpen, FolderPlus, MessageSquare, Search } from '@lucide/svelte';
+	import { FolderPlus, MessageSquare, Search } from '@lucide/svelte';
 	import type { Session } from '../types';
 
 	let {
@@ -75,14 +75,16 @@
 			>
 				<span
 					class="grid size-7 shrink-0 place-items-center rounded-lg {selected
-						? 'bg-amber-400/15 text-amber-400'
-						: 'bg-white/[.03] text-amber-400/80'}"
+						? 'bg-amber-400/10'
+						: 'bg-white/[.03]'}"
 				>
-					{#if selected}
-						<FolderOpen class="size-4" strokeWidth={1.9} />
-					{:else}
-						<Folder class="size-4" strokeWidth={1.9} />
-					{/if}
+					<img
+						src="/icons/folder-messages.svg"
+						alt=""
+						class="size-[18px] transition {selected
+							? 'drop-shadow-[0_0_7px_rgba(255,152,0,.45)]'
+							: 'opacity-75 group-hover:opacity-100'}"
+					/>
 				</span>
 				<span class="min-w-0 flex-1">
 					<span class="block truncate text-[12.5px] font-medium">{session.id}</span>
