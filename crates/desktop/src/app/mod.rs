@@ -137,6 +137,19 @@ impl NowApp {
         &self.state
     }
 
+    /// Which conversation view is active, for headless assertions.
+    pub fn active_view(&self) -> &'static str {
+        match self.main_tab {
+            MainTab::Chat => "chat",
+            MainTab::Trajectory => "trajectory",
+        }
+    }
+
+    /// A turn that the transcript still has to scroll into view.
+    pub fn pending_scroll(&self) -> Option<usize> {
+        self.scroll_to_turn
+    }
+
     /// Draw one frame. `eframe` calls this through the `App` impl; tests call it
     /// directly inside a kittest harness.
     pub fn draw(&mut self, root: &mut egui::Ui) {

@@ -129,6 +129,7 @@ impl NowApp {
     pub(crate) fn trajectory(&mut self, ui: &mut egui::Ui) {
         let width = (ui.available_width() - 32.0).clamp(240.0, 980.0);
         let offset = ((ui.available_width() - width) / 2.0).max(0.0);
+        let mut jump_seq = None;
         ui.horizontal_top(|ui| {
             ui.add_space(offset);
             ui.vertical(|ui| {
@@ -197,7 +198,9 @@ impl NowApp {
                 });
                 ui.add_space(8.0);
                 let turns = self.filtered_turns();
-                gantt(ui, &turns);
+                if let Some(index) = gantt(ui, &turns) {
+                    jump_seq = turns.get(index).map(|turn| turn.seq);
+                }
                 ui.add_space(10.0);
                 egui::ScrollArea::vertical()
                     .id_salt("trajectory")
@@ -216,6 +219,12 @@ impl NowApp {
                     });
             });
         });
+        if let Some(seq) = jump_seq
+            && let Some(index) = self.state.turns.iter().position(|turn| turn.seq == seq)
+        {
+            self.scroll_to_turn = Some(index);
+            self.main_tab = MainTab::Chat;
+        }
     }
 
     fn filtered_turns(&self) -> Vec<&TurnView> {
@@ -445,7 +454,8 @@ fn time_of(created_at: &str) -> String {
         .to_string()
 }
 
-fn gantt(ui: &mut egui::Ui, turns: &[&TurnView]) {
+fn gantt(ui: &mut egui::Ui, turns: &[&TurnView]) -> Option<usize> {
+    let mut clicked = None;
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 54.0), egui::Sense::hover());
     let painter = ui.painter();
@@ -461,7 +471,7 @@ fn gantt(ui: &mut egui::Ui, turns: &[&TurnView]) {
         );
     }
     if turns.is_empty() {
-        return;
+        return clicked;
     }
     let track_left = rect.left() + 52.0;
     let track_width = (rect.width() - 64.0).max(20.0);
@@ -490,14 +500,30 @@ fn gantt(ui: &mut egui::Ui, turns: &[&TurnView]) {
                 ui.scope_id().with(("gantt", index, lane)),
                 egui::Sense::click(),
             );
-            response.on_hover_text(format!(
-                "#{} · {} · {}",
+            let name = format!(
+                "Jump to turn {} ({})",
+                turn.seq,
+                match lane {
+                    0 => "input",
+                    1 => "model",
+                    _ => "tools",
+                }
+            );
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, &name)
+            });
+            let response = response.on_hover_text(format!(
+                "#{} · {} · {} · click to open",
                 turn.seq,
                 domain,
                 theme::truncate(turn.input.trim(), 70)
             ));
+            if response.clicked() {
+                clicked = Some(index);
+            }
         }
     }
+    clicked
 }
 
 fn trajectory_row(ui: &mut egui::Ui, turn: &TurnView) {

@@ -182,6 +182,31 @@ fn enter_sends_and_shift_enter_keeps_the_newline() {
 }
 
 #[test]
+fn trajectory_bar_jumps_to_the_turn_in_chat() {
+    let mut h = harness();
+    let input = composer(&h);
+    input.click();
+    input.type_text("2 + 2");
+    h.run();
+    h.get_by_label("Send").click();
+    h.run();
+
+    h.get_by_label("Trajectory").click();
+    h.run();
+    assert_eq!(h.state().active_view(), "trajectory");
+
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Jump to turn 1 (tools)")
+        .click_accesskit();
+    h.step();
+    assert_eq!(h.state().active_view(), "chat");
+    assert_eq!(h.state().pending_scroll(), Some(0));
+
+    h.run();
+    assert!(h.state().pending_scroll().is_none());
+    assert!(h.query_by_label("TRAJECTORY").is_none());
+}
+
+#[test]
 #[ignore = "wgpu render; run manually to refresh the headless screenshots"]
 fn headless_screenshots() {
     let mut h = harness_wgpu();

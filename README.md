@@ -113,7 +113,7 @@ conversation folder uses the Material Icon Theme SVG.
   menu inserts real command templates, `+` offers the same commands, the agent
   picker switches agents, and Enter sends while Shift+Enter adds a line.
 - Trajectory: filter chips, search, a per-turn lane strip, and log rows with
-  domain badges.
+  domain badges. Clicking a lane bar opens that turn in Chat and scrolls to it.
 - Right dock: agent editor, last route JSON, offline birthplace resolver, and
   the tool catalog.
 - Thai text uses a bundled Noto Sans Thai font. The window icon is a PNG, and
