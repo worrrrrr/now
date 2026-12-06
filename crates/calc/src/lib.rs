@@ -1,6 +1,7 @@
 //! Exact decimal expression engine. No I/O, no time, no database.
 
 mod calculus;
+pub mod detect;
 mod error;
 mod eval;
 mod format;

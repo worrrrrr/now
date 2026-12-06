@@ -2,6 +2,7 @@
 
 mod aspects;
 mod bazi;
+pub mod detect;
 mod engine;
 mod error;
 mod forecast;

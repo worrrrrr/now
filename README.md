@@ -1,120 +1,150 @@
 # now
 
-A deterministic agent kernel in Rust, with exact math and four astrology engines.
+A deterministic agent kernel in Rust, a zero-token router, exact math, and four
+astrology engines.
 
-The kernel schedules agents as processes, journals every nondeterministic call,
-and replays any run to the same state and the same journal bytes. The two tool
-crates are deterministic by construction: `calc` computes exact rational and
-symbolic results, `astro` computes charts from an analytic ephemeris.
+Text input is normalised, matched by deterministic detectors, routed to a tool,
+and answered without calling a model. The kernel can still run LLM agents, but
+that is a separate path. Model calls are journaled and replayable.
 
 ## Quick start
 
 ```text
-cargo run -- demo
-cargo run -- run
-cargo run -- replay .now/runs/<hash>.jsonl
-cargo run -- calc "2^100"
-cargo run -- calc factor "x^3 - 6*x^2 + 11*x - 6"
-cargo run -- calc solve "x^2 - 5*x + 6 = 0"
-cargo run -- astro western --date 1992-08-08 --time 16:49 --tz Asia/Bangkok --lat 16.05 --lon 101.28
-cargo run -- astro bazi    --date 1992-08-08 --time 16:49 --tz Asia/Bangkok --lat 16.05 --lon 101.28
+cargo run -p now-cli -- ask "แก้สมการ x^2 - 5*x + 6 = 0"
+cargo run -p now-cli -- ask "แยกตัวประกอบ x^3 - 6*x^2 + 11*x - 6"
+cargo run -p now-cli -- ask "9.8 - 9.11"
+cargo run -p now-cli -- ask "ดูดวง 1992-08-08 16:49" --tz Asia/Bangkok --lat 16.05 --lon 101.28
+cargo run -p now-cli -- route "1992-08-08 16:49"
+cargo run -p now-cli -- tools
+cargo run -p now-cli -- demo
 ```
 
-`now demo` runs one scenario against two drifting hosts. The live states differ,
-then both journals replay byte for byte. `now run` executes, replays in-process,
-and saves the journal. `--provider ollama` sends model calls to a local Ollama.
+The first three never touch a model. The astrology call runs the chart engine
+and prints its JSON.
 
-## Determinism
+## Zero-token pipeline
 
-- No ambient inputs in the kernel: no wall clock, entropy, environment, files,
-  or network. A source test fails if the core files use them.
-- Hashed state uses `BTreeMap` and `Vec` only. Iteration order cannot wobble.
-- Every nondeterministic host call is an effect. Live runs record the result;
-  replay reads it, checks that the call matches, and compares the finished
-  journal line by line.
-- Journals are hash-chained and versioned (`SCHEMA`). Tampering breaks the
-  chain. A changed prompt fails replay at the effect that no longer matches.
-- Given a journal, replay either reproduces the run exactly or fails with the
-  first line that diverged.
-
-Journal shape, one JSON object per line:
-
-```json
-{"prev":"0000...","entry":{"type":"boot","schema":1,"scenario":"brief","goal":"...","model":"lfm3:1.7b"}}
-{"prev":"<hash>","entry":{"type":"effect","seq":0,"call":{"type":"llm","model":"lfm3:1.7b","prompt":"..."},"result":{"type":"text","text":"..."}}}
-{"prev":"<hash>","entry":{"type":"end","outcome":"completed","steps":6,"effects":2,"state_hash":"..."}}
+```text
+raw text
+  -> context::normalise        NFC, trim, collapse spaces, keep the raw string
+  -> slash command?            /calc, /astro execute directly (tier 0)
+  -> detectors                 calc and astro inspect keywords and patterns (tier 1)
+  -> router                    highest confidence, integer scores, margin check
+  -> tool registry             typed args, pure execution
+  -> answer                    text or JSON
 ```
+
+Rules:
+
+- The router never calls a model. If nothing is confident, it clarifies.
+- Two candidates within 10 confidence points clarify instead of guessing.
+- A detector that needs birth data but gets none returns a typed list of missing
+  fields, not a fabricated chart.
+- Slash commands bypass detection entirely.
+- Session context carries `last_domain` so a follow-up can stay in the same
+  domain. The original input is kept verbatim.
+
+Examples that route deterministically:
+
+| Input | Route |
+|---|---|
+| `2 + 2` | `calc.simplify` |
+| `9.8 - 9.11` | `calc.eval` → `0.69` |
+| `แก้สมการ x^2 - 5*x + 6 = 0` | `calc.solve` → `2, 3` |
+| `แยกตัวประกอบ x^3 - 6*x^2 + 11*x - 6` | `calc.factor` |
+| `factorint 360` | `calc.factorint` → `2^3 * 3^2 * 5` |
+| `ดูดวง 1992-08-08 16:49` | `astro.western` |
+| `ba zi 1992-08-08 16:49` | `astro.bazi` |
+| `/astro hd --date ... --time ... --tz ... --lat ... --lon ...` | `astro.hd` |
 
 ## Workspace
 
 | Path | Role |
 |---|---|
-| `src/` | kernel, journal, replay, CLI |
-| `crates/calc` | exact decimal calculator, symbolic algebra, number theory |
-| `crates/astro` | Western, Vedic, BaZi, and Human Design charts |
+| `src/` | deterministic kernel: scheduler, journal, replay |
+| `crates/context` | input normalisation, `Domain`, `Detector` contract, text helpers |
+| `crates/calc` | detector, exact decimal engine, symbolic algebra, number theory |
+| `crates/astro` | detector, Western, Vedic, BaZi, Human Design charts |
+| `crates/command` | tool registry, typed execution, slash parser |
+| `crates/agent` | zero-token router: normalise, detect, validate, execute |
+| `crates/db` | SQLite sessions and turns for context and history |
+| `crates/cli` | `now` binary |
 
-### calc
+Dependency direction is one way. Detectors live in their domain crates and
+implement a trait from `context`. `command` owns tools and depends on calc and
+astro. `agent` composes detectors, router, and registry. `cli` adds persistence
+and the kernel commands. No crate above `context` reads user text twice.
+
+## Sessions
+
+`now ask` stores each turn in `.now/now.db` unless `--no-db` is passed.
+
+```text
+now ask "solve x^2 - 1 = 0" --session work
+now ask "2 + 2" --session work
+now history --session work
+```
+
+The database is a host adapter. It stores the raw input, the route as JSON, the
+answer, and a sequence number. The core router stays pure and can run from any
+client.
+
+## Kernel determinism
+
+The kernel path (`now run`, `now demo`, `now replay`) schedules agents, records
+every nondeterministic call in a hash-chained journal, and replays a run to the
+same state and journal bytes. Core modules never read time, entropy, env, files,
+or network; a source test enforces it. Hashed state uses `BTreeMap` and `Vec`
+only.
+
+## calc
 
 Exact arithmetic uses `rust_decimal` for decimal input and `BigRational` for
-symbolic work. Supported:
+symbolic work.
 
-- exact rationals and arbitrary-size integers (`2^100`, `100!`, `binomial(100,50)`)
+- rationals, arbitrary-size integers, `2^100`, `100!`, `binomial(100,50)`
 - simplify, expand, collect like terms, rational powers, radical simplification
-- polynomial expand and factor in one variable, including rational roots and
-  difference of squares
-- exact real solutions for linear and quadratic equations; rational roots for
-  higher degrees, with a partial-result marker when a factor stays above degree 2
-- exact symbolic differentiation (powers, products, sums, `sin`, `cos`, `tan`,
-  `ln`, `exp`, `sqrt`)
-- number theory: factorisation, primality, divisors, totient, modular powers,
-  modular inverse, gcd, lcm, factorials, binomials
-- the original decimal engine: variables, `ans`, percent semantics, financial
-  helpers, numeric root search with residuals (`now_calc::solve`)
+- polynomial expand and factor in one variable, rational roots, difference of squares
+- exact real roots for linear and quadratic equations; rational roots above that
+- symbolic derivative of powers, products, sums, `sin`, `cos`, `tan`, `ln`,
+  `exp`, `sqrt`
+- factorint, primality, divisors, totient, modpow, modinverse, gcd, lcm
 
-Not a full SymPy: no multivariate factoring, systems of equations, complex
-roots, transcendental solving, or trig identities. The symbolic engine reports
-an error rather than guessing outside its supported forms.
+Not a full SymPy: no multivariate factoring, systems, complex roots,
+transcendental solving, or trig identities. It errors rather than guessing.
 
-### astro
+## astro
 
-`astro-calc-core` analytic series (VSOP87 for the Sun and planets, ELP/MPP02
-for the Moon), no data files, no network, no C library.
+`astro-calc-core` analytic series (VSOP87 and ELP/MPP02), no data files, no
+network, no C library.
 
 - **Western**: tropical positions, Placidus or 11 other house systems, aspects,
   dignities, lunar phase, chart patterns, optional fixed stars.
-- **Vedic**: Lahiri or 16 other ayanamshas, whole-sign houses, nakshatra and
-  pada, panchanga (tithi, karana, yoga, vara), Vimshottari dasha with two levels
-  of subperiods, navamsa, gochara transits from the natal Moon.
-- **BaZi**: year, month, day, hour pillars, solar-term month index, hidden
-  stems, ten gods, five-element counts, branch clashes/harmonies/trines, useful
-  god heuristic, luck pillars, annual pillars, optional true solar time.
-- **Human Design**: 26 activations (13 personality, 13 design), gate/line/color/
-  tone/base from the Rave Mandala, channels, defined centers, type, authority,
-  strategy, profile, definition, incarnation cross.
+- **Vedic**: Lahiri or 16 other ayanamshas, whole-sign houses, nakshatra and pada,
+  panchanga, Vimshottari dasha with two subperiod levels, navamsa, gochara.
+- **BaZi**: four pillars, solar-term month, hidden stems, ten gods, elements,
+  branch interactions, useful-god heuristic, luck pillars, annual pillars.
+- **Human Design**: 26 activations, gate/line/color/tone/base, channels, centers,
+  type, authority, strategy, profile, definition, incarnation cross.
 
-Accuracy: the analytic engine is about 0.1 degrees for the Sun and Moon and
-0.2 to 2.5 degrees for the planets inside 1850 to 2150. Pluto uses a separate
-fallback. A birth within a few hours of a solar term can therefore change the
-BaZi month pillar. For arcsecond work, open JPL files instead of the analytic
-fallback.
+Accuracy: about 0.1 degrees for the Sun and Moon and 0.2 to 2.5 degrees for the
+planets inside 1850 to 2150. Pluto uses a fallback. A birth within a few hours of
+a solar term can change the BaZi month pillar.
 
 ## Verify
 
 ```text
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 cargo test -- --ignored   # live Ollama replay, needs ollama serve
 ```
 
-The test suite covers journal replay, tamper detection, schema rejection,
-golden state hashes, exact algebra, number theory, reference charts for all four
-astrology systems, and CLI end-to-end calls.
-
 ## Deliberately absent
 
-- No preemption, priorities, or parallel threads. One step at a time is the point.
-- No capability or permission model yet. The effect boundary is where it goes.
-- No persistence beyond the journal, no checkpointing, no multi-node runs.
-- No multivariate CAS, no complex numbers, no systems solver.
-- No JPL ephemeris files wired in yet; the analytic engine is the default.
+- No LLM in the routing path. A semantic or LLM fallback would be an explicit
+  later tier, never the default.
+- No preemption or parallel threads in the kernel.
+- No capability model yet; the effect boundary is where it goes.
+- No multivariate CAS, complex numbers, or solver for systems.
+- No JPL data files wired in; the analytic engine is the default.

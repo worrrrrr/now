@@ -1,0 +1,19 @@
+[package]
+name = "now-cli"
+description = "Command line surface for the now kernel and deterministic router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "now"
+path = "src/main.rs"
+
+[dependencies]
+now = { path = "../.." }
+now-agent = { path = "../agent" }
+now-command = { path = "../command" }
+now-context = { path = "../context" }
+now-db = { path = "../db" }
+serde_json = { workspace = true }

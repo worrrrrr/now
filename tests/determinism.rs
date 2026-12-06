@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use now::Scenario;
 use now::effect::{CannedProvider, DriftProvider};
 use now::journal::{EffectCall, EffectResult, Entry, Journal, JournalError, Outcome};
@@ -161,21 +159,6 @@ fn load_rejects_a_broken_hash_chain() {
         store::StoreError::Journal(JournalError::Chain { .. })
     ));
     let _ = std::fs::remove_file(path);
-}
-
-#[test]
-fn demo_command_prints_pass() {
-    let output = Command::new(env!("CARGO_BIN_EXE_now"))
-        .arg("demo")
-        .output()
-        .expect("run now demo");
-    assert!(
-        output.status.success(),
-        "now demo failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("PASS"), "unexpected output:\n{stdout}");
 }
 
 #[test]

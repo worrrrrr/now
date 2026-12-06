@@ -1,0 +1,14 @@
+[package]
+name = "now-agent"
+description = "Deterministic input -> detect -> route -> tool pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+now-context = { path = "../context" }
+now-calc = { path = "../calc" }
+now-astro = { path = "../astro" }
+now-command = { path = "../command" }
+serde = { workspace = true }

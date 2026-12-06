@@ -110,3 +110,107 @@ fn astro_all_four_tracks_agree_with_the_reference_birth() {
     assert_eq!(hd["details"]["profile"], "4/6");
     assert_eq!(hd["details"]["activations"].as_array().unwrap().len(), 26);
 }
+
+fn run_output(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_now"))
+        .args(args)
+        .output()
+        .expect("run now")
+}
+
+#[test]
+fn ask_routes_thai_calc_without_a_model() {
+    let output = run_output(&["ask", "แก้สมการ x^2 - 5*x + 6 = 0", "--no-db"]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("calc.solve"), "{stdout}");
+    assert!(stdout.contains("2, 3"), "{stdout}");
+}
+
+#[test]
+fn ask_routes_thai_astro_and_prints_a_chart() {
+    let output = run_output(&[
+        "ask",
+        "ดูดวง 1992-08-08 16:49",
+        "--tz",
+        "Asia/Bangkok",
+        "--lat",
+        "16.05",
+        "--lon",
+        "101.28",
+        "--no-db",
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("astro.western"), "{stdout}");
+    assert!(stdout.contains("\"sign\": \"Leo\""), "{stdout}");
+}
+
+#[test]
+fn ask_requests_missing_birth_fields() {
+    let output = run_output(&["ask", "ดูดวง 1992-08-08 16:49", "--no-db"]);
+    assert_eq!(output.status.code(), Some(2));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("missing: tz, lat, lon"), "{stdout}");
+}
+
+#[test]
+fn route_shows_the_decision_without_running_it() {
+    let output = run_output(&["route", "แยกตัวประกอบ x^2 - 1"]);
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("calc.factor"), "{stdout}");
+    assert!(
+        !stdout.contains("(x + 1)*(x - 1)"),
+        "route must not execute: {stdout}"
+    );
+}
+
+#[test]
+fn ask_persists_turns_and_history_reads_them_back() {
+    let dir = std::env::temp_dir().join(format!("now-cli-db-{}", std::process::id()));
+    let db = dir.join("now.db");
+    let db_text = db.to_string_lossy().to_string();
+    let output = run_output(&["ask", "2 + 2", "--session", "test", "--db", &db_text]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let history = run_output(&["history", "--session", "test", "--db", &db_text]);
+    assert!(history.status.success());
+    let stdout = String::from_utf8_lossy(&history.stdout);
+    assert!(stdout.contains("2 + 2"), "{stdout}");
+    assert!(stdout.contains("4"), "{stdout}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn ask_json_reports_route_and_answer() {
+    let output = run_output(&["ask", "solve x^2 - 1 = 0", "--json", "--no-db"]);
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json answer");
+    assert_eq!(json["route"]["tool"], "calc.solve");
+    assert_eq!(json["answer"], "-1, 1");
+}
+
+#[test]
+fn demo_command_prints_pass() {
+    let output = run_output(&["demo"]);
+    assert!(
+        output.status.success(),
+        "now demo failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("PASS"), "unexpected output:\n{stdout}");
+}
