@@ -8,9 +8,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt
 cargo run -p now-cli -- ask "แก้สมการ x^2 - 5*x + 6 = 0"
-cargo run -p now-server
-cd apps/web && bun run check && bun run build
-cd apps/web && bun run dev
+cargo run -p now-desktop
 cargo run -p now-cli -- demo
 ```
 
@@ -46,19 +44,11 @@ cargo run -p now-cli -- demo
 - The desktop app must keep the bundled Noto Sans Thai font so Thai input and
   output render on every platform.
 
-- `apps/web` is presentation only. It calls `/api`; it must not duplicate the
-  router, detectors, or tool execution in TypeScript.
-- `crates/server` is a thin host adapter: parse request, call `now-agent`,
-  `now-db`, or `now-geo`, return JSON. No routing logic lives there.
-- Web tool types mirror the server response. Update both sides in the same
-  change when the API shape moves.
-- Keep Lucide SVG icons for controls and amber folder icons for conversations.
-  Every new control needs a real action, not a decorative icon.
-- Design tokens live in `apps/web/src/routes/layout.css`. Do not scatter raw
-  hex colors through components.
-
 - A clear expression or slash command must resolve to `Execution::Direct` and return
   the tool output verbatim. Never feed a direct tool result through an agent or
   model that could rewrite it.
 - Non-polynomial equations fall back to the labelled numeric search. Keep the
   `numeric roots` and residual text; do not present it as an exact solution.
+
+- Desktop icons are Lucide SVGs in `crates/desktop/assets/icons` plus the
+  Material folder SVG. Keep the assets and the `icons.rs` map in sync.

@@ -3,6 +3,10 @@
 use eframe::egui;
 use now_desktop::AppState;
 
+mod icons;
+
+use icons::Icon;
+
 const BG: egui::Color32 = egui::Color32::from_rgb(13, 14, 18);
 const PANEL: egui::Color32 = egui::Color32::from_rgb(22, 24, 30);
 const CARD: egui::Color32 = egui::Color32::from_rgb(30, 33, 41);
@@ -26,6 +30,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
+            egui_extras::install_image_loaders(&cc.egui_ctx);
             Ok(Box::new(NowApp::new()))
         }),
     )
@@ -67,8 +72,8 @@ impl NowApp {
         visuals.widgets.inactive.weak_bg_fill = CARD;
         visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(43, 47, 58);
         visuals.widgets.active.bg_fill = egui::Color32::from_rgb(52, 57, 70);
-        visuals.selection.bg_fill = ACCENT;
-        visuals.selection.stroke.color = BG;
+        visuals.selection.bg_fill = egui::Color32::from_rgb(44, 51, 64);
+        visuals.selection.stroke.color = TEXT;
         visuals.hyperlink_color = ACCENT;
         visuals.override_text_color = Some(TEXT);
         visuals.window_stroke.color = BORDER;
@@ -95,14 +100,20 @@ impl NowApp {
                 if ui
                     .add_sized(
                         [ui.available_width(), 34.0],
-                        egui::Button::new(egui::RichText::new("+  New conversation").size(13.0)),
+                        egui::Button::image_and_text(
+                            icons::icon(Icon::FolderPlus, ACCENT, 14.0),
+                            egui::RichText::new("New conversation").size(13.0),
+                        ),
                     )
                     .clicked()
                 {
                     self.state.new_session();
                 }
                 ui.add_space(18.0);
-                ui.label(egui::RichText::new("CONVERSATIONS").size(10.0).color(MUTED));
+                ui.horizontal(|ui| {
+                    ui.add(icons::icon(Icon::MessageSquare, MUTED, 12.0));
+                    ui.label(egui::RichText::new("CONVERSATIONS").size(10.0).color(MUTED));
+                });
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical()
                     .id_salt("sessions")
@@ -118,17 +129,25 @@ impl NowApp {
                         for session in sessions {
                             let selected = session.id == self.state.session;
                             let label = format!("{}   {}", session.id, session.turns);
-                            if ui.selectable_label(selected, label).clicked() {
+                            let button = egui::Button::image_and_text(
+                                icons::folder(16.0),
+                                egui::RichText::new(label).size(12.0),
+                            )
+                            .selected(selected);
+                            if ui.add_sized([ui.available_width(), 28.0], button).clicked() {
                                 switch_to = Some(session.id);
                             }
                         }
                     });
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label(
-                        egui::RichText::new("deterministic routes · journaled kernel")
-                            .size(10.0)
-                            .color(MUTED),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.add(icons::icon(Icon::Terminal, MUTED, 11.0));
+                        ui.label(
+                            egui::RichText::new("deterministic routes · journaled kernel")
+                                .size(10.0)
+                                .color(MUTED),
+                        );
+                    });
                 });
             });
         switch_to
@@ -144,12 +163,18 @@ impl NowApp {
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(root, |ui| {
-                ui.label(egui::RichText::new("Inspector").size(16.0).strong());
+                ui.horizontal(|ui| {
+                    ui.add(icons::icon(Icon::Route, ACCENT, 16.0));
+                    ui.label(egui::RichText::new("Inspector").size(16.0).strong());
+                });
                 ui.add_space(12.0);
                 egui::ScrollArea::vertical()
                     .id_salt("inspector")
                     .show(ui, |ui| {
-                        ui.label(egui::RichText::new("BIRTHPLACE").size(10.0).color(MUTED));
+                        ui.horizontal(|ui| {
+                            ui.add(icons::icon(Icon::MapPin, MUTED, 11.0));
+                            ui.label(egui::RichText::new("BIRTHPLACE").size(10.0).color(MUTED));
+                        });
                         ui.add_space(4.0);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.state.place_input)
@@ -160,7 +185,10 @@ impl NowApp {
                         if ui
                             .add_sized(
                                 [ui.available_width(), 28.0],
-                                egui::Button::new("Resolve offline"),
+                                egui::Button::image_and_text(
+                                    icons::icon(Icon::Check, ACCENT, 13.0),
+                                    "Resolve offline",
+                                ),
                             )
                             .clicked()
                         {
@@ -182,8 +210,6 @@ impl NowApp {
                         ui.add_space(16.0);
                         ui.separator();
                         ui.add_space(10.0);
-                        ui.label(egui::RichText::new("LAST ROUTE").size(10.0).color(MUTED));
-                        ui.add_space(4.0);
                         let route_text = self
                             .state
                             .last_route
@@ -195,6 +221,20 @@ impl NowApp {
                                 text
                             })
                             .unwrap_or_else(|| "No turn yet.".to_string());
+                        ui.horizontal(|ui| {
+                            ui.add(icons::icon(Icon::Terminal, MUTED, 11.0));
+                            ui.label(egui::RichText::new("LAST ROUTE").size(10.0).color(MUTED));
+                            if ui
+                                .add(
+                                    egui::Button::image(icons::icon(Icon::Copy, MUTED, 12.0))
+                                        .frame(false),
+                                )
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(route_text.clone());
+                            }
+                        });
+                        ui.add_space(4.0);
                         egui::Frame::new()
                             .fill(CARD)
                             .corner_radius(egui::CornerRadius::same(8))
@@ -211,8 +251,24 @@ impl NowApp {
                             .default_open(false)
                             .show(ui, |ui| {
                                 for (name, summary) in self.state.router.registry().list() {
-                                    ui.label(egui::RichText::new(name).size(11.0).color(ACCENT));
-                                    ui.label(egui::RichText::new(summary).size(10.0).color(MUTED));
+                                    ui.horizontal(|ui| {
+                                        let icon = if name.starts_with("astro.") {
+                                            Icon::Orbit
+                                        } else {
+                                            Icon::Calculator
+                                        };
+                                        ui.add(icons::icon(icon, MUTED, 11.0));
+                                        ui.vertical(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(name).size(11.0).color(ACCENT),
+                                            );
+                                            ui.label(
+                                                egui::RichText::new(summary)
+                                                    .size(10.0)
+                                                    .color(MUTED),
+                                            );
+                                        });
+                                    });
                                     ui.add_space(2.0);
                                 }
                             });
@@ -248,7 +304,10 @@ impl NowApp {
                         response.request_focus();
                     }
                     if ui
-                        .add_sized([80.0, 36.0], egui::Button::new("Send"))
+                        .add_sized(
+                            [44.0, 36.0],
+                            egui::Button::image(icons::icon(Icon::Send, BG, 15.0)).fill(ACCENT),
+                        )
                         .clicked()
                     {
                         send = true;
@@ -272,6 +331,8 @@ impl NowApp {
                 if self.state.turns.is_empty() {
                     ui.add_space(40.0);
                     ui.vertical_centered(|ui| {
+                        ui.add(icons::icon(Icon::Sparkles, MUTED, 28.0));
+                        ui.add_space(6.0);
                         ui.label(
                             egui::RichText::new("Ask a question that a deterministic tool can answer.")
                                 .size(18.0)
@@ -315,11 +376,32 @@ impl NowApp {
                         .pointer("/confidence")
                         .and_then(|value| value.as_u64())
                         .unwrap_or(0);
-                    ui.label(
-                        egui::RichText::new(format!("{tool}   ·   confidence {confidence}"))
-                            .size(10.0)
-                            .color(ACCENT),
-                    );
+                    let direct = turn
+                        .route
+                        .pointer("/execution")
+                        .and_then(|value| value.as_str())
+                        == Some("direct");
+                    ui.horizontal(|ui| {
+                        let icon = if tool.starts_with("astro.") {
+                            Icon::Orbit
+                        } else {
+                            Icon::Calculator
+                        };
+                        ui.add(icons::icon(icon, MUTED, 11.0));
+                        ui.label(
+                            egui::RichText::new(format!("{tool}   ·   confidence {confidence}"))
+                                .size(10.0)
+                                .color(ACCENT),
+                        );
+                        if direct {
+                            ui.label(
+                                egui::RichText::new("direct")
+                                    .size(9.0)
+                                    .color(ACCENT)
+                                    .background_color(CARD),
+                            );
+                        }
+                    });
                     ui.add_space(4.0);
                     egui::Frame::new()
                         .fill(CARD)
@@ -386,13 +468,14 @@ impl eframe::App for NowApp {
             )
             .show(root, |ui| {
                 ui.horizontal(|ui| {
+                    ui.add(icons::folder(18.0));
                     ui.label(
                         egui::RichText::new(&self.state.session)
                             .size(18.0)
                             .strong()
                             .color(TEXT),
                     );
-                    ui.label(egui::RichText::new("·").size(16.0).color(MUTED));
+                    ui.add(icons::icon(Icon::CircleDot, self.status_color(), 10.0));
                     ui.label(
                         egui::RichText::new(&self.state.last_line)
                             .size(11.0)
