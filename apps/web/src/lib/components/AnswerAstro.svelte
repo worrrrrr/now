@@ -38,10 +38,10 @@
 	}
 </script>
 
-<div class="overflow-hidden rounded-2xl border border-violet/20 bg-gradient-to-br from-violet/[.08] via-card/70 to-card/30">
-	<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line/60 px-5 py-3.5">
+<div class="overflow-hidden rounded-lg border border-line bg-panel">
+	<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
 		<div class="flex items-center gap-2">
-			<span class="grid size-7 place-items-center rounded-lg bg-violet/15 text-violet">
+			<span class="grid size-7 place-items-center rounded-md border border-line bg-card text-violet">
 				<Sparkles class="size-3.5" strokeWidth={2} />
 			</span>
 			<div>
@@ -66,8 +66,8 @@
 		</div>
 	</div>
 
-	<div class="grid gap-px bg-line/40 sm:grid-cols-3">
-		<div class="bg-panel/70 px-5 py-3">
+	<div class="grid gap-px border-b border-line bg-line sm:grid-cols-3">
+		<div class="bg-panel px-4 py-3">
 			<div class="text-[9.5px] font-semibold tracking-[0.16em] text-faint">SUN</div>
 			<div class="mt-1 flex items-baseline gap-2">
 				<span class="text-[20px] leading-none text-amber-300">☉</span>
@@ -75,7 +75,7 @@
 				<span class="text-[11px] text-muted">{degree(sun?.degree_in_sign)}°</span>
 			</div>
 		</div>
-		<div class="bg-panel/70 px-5 py-3">
+		<div class="bg-panel px-4 py-3">
 			<div class="text-[9.5px] font-semibold tracking-[0.16em] text-faint">MOON</div>
 			<div class="mt-1 flex items-baseline gap-2">
 				<span class="text-[20px] leading-none text-sky-300">☽</span>
@@ -83,7 +83,7 @@
 				<span class="text-[11px] text-muted">{degree(moon?.degree_in_sign)}°</span>
 			</div>
 		</div>
-		<div class="bg-panel/70 px-5 py-3">
+		<div class="bg-panel px-4 py-3">
 			<div class="text-[9.5px] font-semibold tracking-[0.16em] text-faint">ASCENDANT</div>
 			<div class="mt-1 flex items-baseline gap-2">
 				<Compass class="size-4 text-mint" strokeWidth={1.9} />
@@ -93,12 +93,12 @@
 		</div>
 	</div>
 
-	<div class="grid grid-cols-[repeat(auto-fit,minmax(420px,1fr))] gap-4 p-5">
+	<div class="grid grid-cols-[repeat(auto-fit,minmax(420px,1fr))] gap-4 p-4">
 		<div>
 			<div class="mb-2 text-[10px] font-semibold tracking-[0.16em] text-faint">POSITIONS</div>
 			<div class="grid grid-cols-[repeat(auto-fit,minmax(158px,1fr))] gap-1">
 				{#each positions as position (position.body)}
-					<div class="flex items-center gap-2 rounded-lg border border-line/50 bg-canvas/35 px-2.5 py-1.5">
+					<div class="flex items-center gap-2 rounded-md border border-line-soft bg-canvas/40 px-2.5 py-1.5">
 						<span class="w-5 shrink-0 text-center text-[15px] text-muted">{planetGlyph(position.body)}</span>
 						<div class="min-w-0 flex-1">
 							<div class="flex items-center gap-1.5">
@@ -119,7 +119,7 @@
 		</div>
 
 		<div class="space-y-3">
-			<div class="rounded-xl border border-line/60 bg-canvas/30 p-3.5">
+			<div class="rounded-md border border-line bg-canvas/30 p-3">
 				<div class="text-[10px] font-semibold tracking-[0.16em] text-faint">
 					{route.tool === 'astro.bazi' ? 'FOUR PILLARS' : route.tool === 'astro.hd' ? 'BODYGRAPH' : route.tool === 'astro.vedic' ? 'PANCHANGA' : 'CHART NOTES'}
 				</div>
@@ -149,7 +149,7 @@
 				</div>
 			</div>
 
-			<div class="rounded-xl border border-line/60 bg-canvas/30 p-3.5">
+			<div class="rounded-md border border-line bg-canvas/30 p-3">
 				<div class="flex items-center justify-between text-[10px] font-semibold tracking-[0.16em] text-faint">
 					<span>ASPECTS</span>
 					<span class="text-muted">{chart?.aspects?.length ?? 0}</span>

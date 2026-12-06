@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AlertTriangle, ArrowUpRight, CircleHelp, CornerDownRight, User } from '@lucide/svelte';
+	import { AlertTriangle, CircleHelp, CornerDownRight } from '@lucide/svelte';
 	import AnswerAstro from './AnswerAstro.svelte';
 	import AnswerCalc from './AnswerCalc.svelte';
 	import { domainIcon, toolIcon } from '../tool-meta';
@@ -32,21 +32,16 @@
 
 <article class="animate-rise space-y-2.5">
 	<div class="flex justify-end">
-		<div class="flex max-w-[86%] items-start gap-2.5">
-			<div class="rounded-2xl rounded-tr-md border border-line/70 bg-card-2/90 px-4 py-2.5 shadow-[0_8px_24px_-18px_rgba(0,0,0,.9)]">
-				<p class="whitespace-pre-wrap text-[13px] leading-relaxed text-ink">{turn.input}</p>
-			</div>
-			<span class="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border border-line bg-panel text-faint">
-				<User class="size-3.5" strokeWidth={1.8} />
-			</span>
+		<div class="max-w-[86%] rounded-xl border border-line bg-card px-4 py-2.5">
+			<p class="whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink">{turn.input}</p>
 		</div>
 	</div>
 
-	<div class="flex items-center gap-2 pl-1">
-		<span class="grid size-5 place-items-center rounded-md bg-mint/10 text-mint">
+	<div class="flex items-center gap-2">
+		<span class="grid size-5 place-items-center rounded border border-line bg-card text-muted">
 			<DomainIcon class="size-3" strokeWidth={2} />
 		</span>
-		<span class="rounded-md border border-line/60 bg-card/50 px-1.5 py-0.5 font-mono text-[9.5px] text-muted">
+		<span class="rounded border border-line bg-card px-1.5 py-0.5 font-mono text-[9.5px] text-muted">
 			{route.tool ?? route.decision ?? 'route'}
 		</span>
 		{#if !isDecision}
@@ -61,7 +56,7 @@
 	</div>
 
 	{#if route.decision === 'needs_input'}
-		<div class="flex items-start gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/[.06] px-4 py-3.5">
+		<div class="flex items-start gap-3 rounded-lg border border-amber-400/25 bg-amber-400/[.04] px-4 py-3">
 			<CircleHelp class="mt-0.5 size-4 shrink-0 text-amber-300" strokeWidth={1.9} />
 			<div class="min-w-0 text-[12.5px] leading-relaxed text-amber-100/90">
 				Missing birth details. Set a birthplace in the inspector, or add:
@@ -73,7 +68,7 @@
 			</div>
 		</div>
 	{:else if route.decision === 'clarify'}
-		<div class="flex items-start gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/[.06] px-4 py-3.5">
+		<div class="flex items-start gap-3 rounded-lg border border-amber-400/25 bg-amber-400/[.04] px-4 py-3">
 			<AlertTriangle class="mt-0.5 size-4 shrink-0 text-amber-300" strokeWidth={1.9} />
 			<div class="text-[12.5px] leading-relaxed text-amber-100/90">
 				{route.reason ?? 'The input is ambiguous.'}
@@ -85,7 +80,7 @@
 	{:else if route.tool?.startsWith('calc.')}
 		<AnswerCalc text={turn.output} tool={route.tool} />
 	{:else}
-		<div class="rounded-2xl border border-line/60 bg-card/60 p-4">
+		<div class="rounded-lg border border-line bg-panel p-4">
 			<div class="mb-2 flex items-center gap-2 text-[10px] font-semibold tracking-[0.16em] text-faint">
 				<CornerDownRight class="size-3.5" strokeWidth={2} />
 				ANSWER

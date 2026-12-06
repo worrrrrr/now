@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Chat from '../lib/components/Chat.svelte';
-	import IconRail from '../lib/components/IconRail.svelte';
 	import Inspector from '../lib/components/Inspector.svelte';
 	import Sidebar from '../lib/components/Sidebar.svelte';
 	import { api } from '../lib/api';
@@ -19,6 +18,7 @@
 	let sidebarOpen = $state(true);
 	let inspectorOpen = $state(true);
 	let inspectorTab = $state<'route' | 'place' | 'tools'>('route');
+	let view = $state<'chat' | 'trajectory'>('chat');
 
 	onMount(() => {
 		sidebarOpen = window.innerWidth >= 900;
@@ -120,6 +120,11 @@
 		inspectorOpen = true;
 		inspectorTab = 'tools';
 	}
+
+	function showPlaces() {
+		inspectorOpen = true;
+		inspectorTab = 'place';
+	}
 </script>
 
 <svelte:head>
@@ -130,18 +135,19 @@
 	/>
 </svelte:head>
 
-<div class="relative flex h-dvh w-screen overflow-hidden">
-	<IconRail
-		{sidebarOpen}
-		{inspectorOpen}
-		onToggleSidebar={() => (sidebarOpen = !sidebarOpen)}
-		onToggleInspector={() => (inspectorOpen = !inspectorOpen)}
-		onShowTools={showTools}
-	/>
-
+<div class="relative flex h-dvh w-screen overflow-hidden bg-canvas">
 	{#if sidebarOpen}
-		<div class="absolute inset-y-0 left-[64px] z-30 flex shadow-[24px_0_60px_-40px_rgba(0,0,0,.95)] md:static md:z-auto md:shadow-none">
-			<Sidebar {sessions} {active} {profile} onSelect={selectSession} onNew={createSession} />
+		<div class="absolute inset-y-0 left-0 z-30 flex shadow-[24px_0_60px_-40px_rgba(0,0,0,.95)] md:static md:z-auto md:shadow-none">
+			<Sidebar
+				{sessions}
+				{active}
+				{profile}
+				onSelect={selectSession}
+				onNew={createSession}
+				onClose={() => (sidebarOpen = false)}
+				onTools={showTools}
+				onPlaces={showPlaces}
+			/>
 		</div>
 	{/if}
 
@@ -151,6 +157,13 @@
 		{busy}
 		{error}
 		{profile}
+		{view}
+		{sidebarOpen}
+		{inspectorOpen}
+		onView={(next: 'chat' | 'trajectory') => (view = next)}
+		onToggleSidebar={() => (sidebarOpen = !sidebarOpen)}
+		onToggleInspector={() => (inspectorOpen = !inspectorOpen)}
+		onPlaces={showPlaces}
 		onSend={send}
 	/>
 
@@ -163,6 +176,7 @@
 				tab={inspectorTab}
 				onTab={(next: 'route' | 'place' | 'tools') => (inspectorTab = next)}
 				onPlace={resolvePlace}
+				onClose={() => (inspectorOpen = false)}
 				{placeBusy}
 			/>
 		</div>

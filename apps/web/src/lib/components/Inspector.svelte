@@ -3,6 +3,7 @@
 		Check,
 		CircleDot,
 		MapPin,
+		PanelRightClose,
 		Route as RouteIcon,
 		Search,
 		Waypoints,
@@ -19,6 +20,7 @@
 		tab = 'route',
 		onTab,
 		onPlace,
+		onClose,
 		placeBusy = false
 	}: {
 		route?: RouteDecision | null;
@@ -27,6 +29,7 @@
 		tab?: 'route' | 'place' | 'tools';
 		onTab: (tab: 'route' | 'place' | 'tools') => void;
 		onPlace: (query: string) => Promise<void> | void;
+		onClose?: () => void;
 		placeBusy?: boolean;
 	} = $props();
 
@@ -71,10 +74,20 @@
 			<Waypoints class="size-3.5" strokeWidth={2} />
 			INSPECTOR
 		</div>
-		<span class="inline-flex items-center gap-1 rounded-md border border-line/60 bg-card/50 px-1.5 py-0.5 text-[9px] text-faint">
-			<CircleDot class="size-2.5 text-mint" />
-			local
-		</span>
+		<div class="flex items-center gap-2">
+			<span class="inline-flex items-center gap-1 rounded-md border border-line/60 bg-card/50 px-1.5 py-0.5 text-[9px] text-faint">
+				<CircleDot class="size-2.5 text-mint" />
+				local
+			</span>
+			<button
+				class="focus-ring grid size-7 place-items-center rounded-md text-muted hover:bg-white/5 hover:text-ink"
+				onclick={onClose}
+				title="Close inspector"
+				aria-label="Close inspector"
+			>
+				<PanelRightClose class="size-4" strokeWidth={1.8} />
+			</button>
+		</div>
 	</div>
 
 	<div class="flex shrink-0 gap-1 border-b border-line-soft/80 p-2">
@@ -94,13 +107,13 @@
 	<div class="min-h-0 flex-1 overflow-y-auto p-4">
 		{#if tab === 'route'}
 			{#if !route}
-				<div class="rounded-2xl border border-dashed border-line bg-card/25 p-6 text-center">
+				<div class="rounded-lg border border-dashed border-line bg-card/25 p-6 text-center">
 					<RouteIcon class="mx-auto size-5 text-faint" strokeWidth={1.6} />
 					<p class="mt-2 text-[12px] text-muted">No route yet.</p>
 					<p class="mt-1 text-[10.5px] text-faint">Ask a question to inspect the decision.</p>
 				</div>
 			{:else}
-				<div class="rounded-2xl border border-line/70 bg-card/45 p-4">
+				<div class="rounded-lg border border-line/70 bg-card/45 p-4">
 					<div class="flex items-start justify-between gap-2">
 						<div class="flex items-center gap-2.5">
 							<span class="grid size-9 place-items-center rounded-xl bg-mint/10 text-mint">
@@ -148,7 +161,7 @@
 				</div>
 
 				{#if route.args && Object.keys(route.args).length > 0}
-					<div class="mt-3 rounded-2xl border border-line/60 bg-card/25 p-3.5">
+					<div class="mt-3 rounded-lg border border-line/60 bg-card/25 p-3.5">
 						<div class="text-[9.5px] font-semibold tracking-[0.16em] text-faint">ARGUMENTS</div>
 						<div class="mt-2 space-y-1.5">
 							{#each Object.entries(route.args) as [key, value]}
@@ -161,7 +174,7 @@
 					</div>
 				{/if}
 
-				<details class="mt-3 rounded-2xl border border-line/60 bg-card/25 p-3.5">
+				<details class="mt-3 rounded-lg border border-line/60 bg-card/25 p-3.5">
 					<summary class="cursor-pointer list-none text-[9.5px] font-semibold tracking-[0.16em] text-faint transition hover:text-muted">
 						RAW DECISION
 					</summary>
@@ -169,7 +182,7 @@
 				</details>
 			{/if}
 		{:else if tab === 'place'}
-			<div class="rounded-2xl border border-line/70 bg-card/40 p-4">
+			<div class="rounded-lg border border-line/70 bg-card/40 p-4">
 				<div class="text-[9.5px] font-semibold tracking-[0.16em] text-faint">BIRTHPLACE</div>
 				<div class="mt-1 text-[11px] leading-relaxed text-muted">
 					Resolve a city to latitude, longitude, and IANA timezone. Offline dataset.
@@ -204,7 +217,7 @@
 			</div>
 
 			{#if profile}
-				<div class="mt-3 rounded-2xl border border-mint/20 bg-gradient-to-br from-mint/[.07] to-card/20 p-4">
+				<div class="mt-3 rounded-lg border border-line bg-panel p-4">
 					<div class="flex items-center gap-2">
 						<span class="grid size-8 place-items-center rounded-lg bg-amber-400/12 text-amber-300">
 							<MapPin class="size-4" strokeWidth={1.9} />
@@ -230,7 +243,7 @@
 					</div>
 				</div>
 			{:else}
-				<div class="mt-3 rounded-2xl border border-dashed border-line bg-card/20 p-4 text-center">
+				<div class="mt-3 rounded-lg border border-dashed border-line bg-card/20 p-4 text-center">
 					<MapPin class="mx-auto size-4 text-faint" strokeWidth={1.6} />
 					<p class="mt-1.5 text-[10.5px] text-faint">No place saved. Charts will ask for one.</p>
 				</div>

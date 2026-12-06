@@ -6,16 +6,16 @@
 	--font-sans: 'Inter Variable', 'Noto Sans Thai Variable', ui-sans-serif, system-ui, sans-serif;
 	--font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', 'Roboto Mono', monospace;
 
-	--color-canvas: #090b0f;
-	--color-panel: #10131a;
-	--color-panel-2: #141821;
-	--color-card: #191e28;
-	--color-card-2: #1e2430;
-	--color-line: #262c38;
-	--color-line-soft: #1c222c;
-	--color-ink: #e7eaf1;
-	--color-muted: #8b93a7;
-	--color-faint: #5d6578;
+	--color-canvas: #0a0a0a;
+	--color-panel: #111111;
+	--color-panel-2: #151515;
+	--color-card: #1a1a1a;
+	--color-card-2: #1f1f1f;
+	--color-line: #282828;
+	--color-line-soft: #1e1e1e;
+	--color-ink: #e8e8e8;
+	--color-muted: #9a9a9a;
+	--color-faint: #6b6b6b;
 	--color-mint: #6ee7b7;
 	--color-mint-dim: #2f6f58;
 	--color-amber: #fbbf24;
@@ -34,12 +34,7 @@ body {
 	overflow: hidden;
 }
 
-body {
-	background-image:
-		radial-gradient(900px 520px at 8% -10%, rgba(110, 231, 183, 0.09), transparent 60%),
-		radial-gradient(800px 500px at 100% 0%, rgba(167, 139, 250, 0.08), transparent 55%),
-		radial-gradient(700px 400px at 50% 110%, rgba(125, 211, 252, 0.04), transparent 60%);
-}
+
 
 ::selection {
 	background: rgba(110, 231, 183, 0.3);
@@ -76,13 +71,6 @@ textarea {
 .focus-ring:focus-visible {
 	outline: 2px solid var(--color-mint);
 	outline-offset: 2px;
-}
-
-.grid-lines {
-	background-image:
-		linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-		linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-	background-size: 28px 28px;
 }
 
 @keyframes rise {

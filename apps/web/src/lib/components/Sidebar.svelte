@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FolderPlus, MessageSquare, Search } from '@lucide/svelte';
+	import { FolderPlus, MapPin, MessageSquare, PanelLeftClose, Search, Wrench } from '@lucide/svelte';
 	import type { Session } from '../types';
 
 	let {
@@ -7,105 +7,125 @@
 		active,
 		profile,
 		onSelect,
-		onNew
+		onNew,
+		onClose,
+		onTools,
+		onPlaces
 	}: {
 		sessions?: Session[];
 		active: string;
 		profile?: { place: string } | null;
 		onSelect: (id: string) => void;
 		onNew: () => void;
+		onClose: () => void;
+		onTools: () => void;
+		onPlaces: () => void;
 	} = $props();
 
 	let search = $state('');
-
 	let filtered = $derived(
 		sessions.filter((session) => session.id.toLowerCase().includes(search.toLowerCase()))
 	);
 </script>
 
-<aside
-	class="flex w-[276px] shrink-0 flex-col border-r border-line-soft/80 bg-panel/55 backdrop-blur"
->
-	<div class="px-4 pt-5">
-		<div class="flex items-center justify-between">
-			<div>
-				<div class="text-[11px] font-semibold tracking-[0.18em] text-faint">WORKSPACE</div>
-				<h1 class="mt-1 text-[17px] font-semibold tracking-[-0.02em] text-ink">Conversations</h1>
+<aside class="flex w-[264px] shrink-0 flex-col border-r border-line bg-panel">
+	<div class="flex items-center justify-between px-3.5 pt-3.5">
+		<div class="flex items-center gap-2">
+			<div class="grid size-8 place-items-center rounded-lg bg-white text-[15px] font-black text-canvas">
+				N
 			</div>
-			<button
-				class="focus-ring grid size-9 place-items-center rounded-xl border border-line bg-card/70 text-muted transition hover:border-mint/40 hover:text-mint"
-				onclick={onNew}
-				title="New conversation"
-				aria-label="New conversation"
-			>
-				<FolderPlus class="size-[17px]" strokeWidth={1.8} />
-			</button>
+			<div class="flex items-baseline gap-1.5">
+				<span class="text-[15px] font-semibold tracking-[-0.02em] text-ink">now</span>
+				<span class="rounded border border-line bg-card px-1 py-0.5 text-[8px] font-bold tracking-[0.1em] text-muted">OS</span>
+			</div>
+		</div>
+		<button
+			class="focus-ring grid size-8 place-items-center rounded-md text-muted transition hover:bg-white/5 hover:text-ink"
+			onclick={onClose}
+			title="Collapse sidebar"
+			aria-label="Collapse sidebar"
+		>
+			<PanelLeftClose class="size-4" strokeWidth={1.8} />
+		</button>
+	</div>
+
+	<button
+		class="focus-ring mx-3 mt-4 flex items-center gap-2 rounded-lg border border-line bg-card px-3 py-2 text-left text-[12px] font-medium text-ink transition hover:border-line-soft hover:bg-card-2"
+		onclick={onNew}
+	>
+		<FolderPlus class="size-4 text-amber-400" strokeWidth={1.8} />
+		New session
+	</button>
+
+	<nav class="mt-1 px-2 py-2">
+		<button class="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-[12px] text-muted transition hover:bg-white/[.04] hover:text-ink">
+			<MessageSquare class="size-4" strokeWidth={1.8} />
+			Conversations
+		</button>
+		<button
+			class="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-[12px] text-muted transition hover:bg-white/[.04] hover:text-ink"
+			onclick={onTools}
+		>
+			<Wrench class="size-4" strokeWidth={1.8} />
+			Tools
+		</button>
+		<button
+			class="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-[12px] text-muted transition hover:bg-white/[.04] hover:text-ink"
+			onclick={onPlaces}
+		>
+			<MapPin class="size-4" strokeWidth={1.8} />
+			Places
+		</button>
+	</nav>
+
+	<div class="mt-2 flex items-center justify-between px-3.5 text-[10px] font-semibold tracking-[0.1em] text-faint">
+		<span>WORKSPACES</span>
+		<span class="rounded bg-white/[.04] px-1.5 py-0.5 text-[9px] text-muted">{sessions.length}</span>
+	</div>
+
+	<div class="mx-3 mt-2 flex items-center gap-2 rounded-md border border-line-soft bg-canvas/40 px-2 py-1.5">
+		<Search class="size-3.5 text-faint" strokeWidth={2} />
+		<input
+			class="w-full bg-transparent text-[11.5px] text-ink outline-none placeholder:text-faint"
+			placeholder="Search"
+			bind:value={search}
+		/>
+	</div>
+
+	<div class="mt-2 min-h-0 flex-1 overflow-y-auto px-2">
+		<div class="flex items-center gap-2 rounded-md px-2 py-1.5">
+			<img src="/icons/folder-messages.svg" alt="" class="size-4" />
+			<span class="text-[12px] font-medium text-ink">now</span>
+			<span class="ml-auto text-[10px] text-faint">{sessions.length}</span>
 		</div>
 
-		<label class="mt-4 flex items-center gap-2 rounded-xl border border-line-soft bg-canvas/60 px-3 py-2">
-			<Search class="size-3.5 shrink-0 text-faint" strokeWidth={2} />
-			<input
-				class="w-full bg-transparent text-[12.5px] text-ink outline-none placeholder:text-faint"
-				placeholder="Filter conversations"
-				bind:value={search}
-			/>
-		</label>
-	</div>
-
-	<div class="mt-5 flex items-center justify-between px-4 text-[10px] font-semibold tracking-[0.16em] text-faint">
-		<span>FOLDERS</span>
-		<span class="rounded-md bg-white/[.04] px-1.5 py-0.5 text-[9px] text-muted">{sessions.length}</span>
-	</div>
-
-	<div class="mt-2 flex-1 overflow-y-auto px-2 pb-3">
-		{#if filtered.length === 0}
-			<div class="mx-2 mt-3 rounded-xl border border-dashed border-line bg-card/30 p-4 text-center">
-				<MessageSquare class="mx-auto size-5 text-faint" strokeWidth={1.6} />
-				<p class="mt-2 text-[12px] text-muted">No conversations yet.</p>
-				<p class="mt-1 text-[11px] text-faint">The first turn creates a folder.</p>
-			</div>
-		{/if}
-		{#each filtered as session (session.id)}
-			{@const selected = session.id === active}
-			<button
-				class="group mb-0.5 flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition {selected
-					? 'bg-mint/[.08] text-ink'
-					: 'text-muted hover:bg-white/[.04] hover:text-ink'}"
-				onclick={() => onSelect(session.id)}
-			>
-				<span
-					class="grid size-7 shrink-0 place-items-center rounded-lg {selected
-						? 'bg-amber-400/10'
-						: 'bg-white/[.03]'}"
+		<div class="ml-3 space-y-0.5 border-l border-line-soft pl-2">
+			{#if filtered.length === 0}
+				<p class="px-2 py-3 text-[11px] text-faint">No sessions yet.</p>
+			{/if}
+			{#each filtered as session (session.id)}
+				{@const selected = session.id === active}
+				<button
+					class="group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition {selected
+						? 'bg-white/[.06] text-ink'
+						: 'text-muted hover:bg-white/[.03] hover:text-ink'}"
+					onclick={() => onSelect(session.id)}
 				>
-					<img
-						src="/icons/folder-messages.svg"
-						alt=""
-						class="size-[18px] transition {selected
-							? 'drop-shadow-[0_0_7px_rgba(255,152,0,.45)]'
-							: 'opacity-75 group-hover:opacity-100'}"
-					/>
-				</span>
-				<span class="min-w-0 flex-1">
-					<span class="block truncate text-[12.5px] font-medium">{session.id}</span>
-					<span class="block text-[10px] text-faint">{session.turns} turns</span>
-				</span>
-				{#if selected}
-					<span class="size-1.5 rounded-full bg-mint"></span>
-				{/if}
-			</button>
-		{/each}
+					<MessageSquare class="size-3.5 shrink-0 {selected ? 'text-sky-300' : 'text-faint'}" strokeWidth={1.8} />
+					<span class="min-w-0 flex-1 truncate text-[11.5px]">{session.id}</span>
+					<span class="text-[9.5px] text-faint">{session.turns}</span>
+				</button>
+			{/each}
+		</div>
 	</div>
 
-	<div class="border-t border-line-soft/80 p-3">
-		<div class="rounded-xl border border-line bg-card/40 p-3">
-			<div class="flex items-center gap-2 text-[10px] font-semibold tracking-[0.14em] text-faint">
-				<span class="size-1.5 rounded-full bg-mint"></span>
-				DETERMINISTIC
+	<div class="border-t border-line p-3">
+		<div class="flex items-center gap-2 rounded-lg bg-card/40 px-2.5 py-2">
+			<span class="size-1.5 rounded-full bg-mint"></span>
+			<div class="min-w-0">
+				<div class="text-[10px] font-medium text-muted">Local workspace</div>
+				<div class="truncate text-[9.5px] text-faint">{profile?.place ?? 'SQLite · zero-token'}</div>
 			</div>
-			<p class="mt-1.5 truncate text-[11.5px] text-muted">
-				{profile?.place ?? 'No birthplace saved'}
-			</p>
 		</div>
 	</div>
 </aside>

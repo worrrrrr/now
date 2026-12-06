@@ -8,9 +8,9 @@ rust-version.workspace = true
 
 [dependencies]
 now-context = { path = "../context" }
+now-geo = { path = "../geo" }
 now-calc = { path = "../calc" }
 now-astro = { path = "../astro" }
 now-command = { path = "../command" }
-now-geo = { path = "../geo" }
 serde = { workspace = true }
 serde_json = { workspace = true }
