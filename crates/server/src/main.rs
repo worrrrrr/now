@@ -106,6 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|value| value.parse().ok())
         .unwrap_or(8787);
     let static_dir = std::env::var("NOW_WEB_DIR").unwrap_or_else(|_| "apps/web/build".to_string());
+    std::thread::spawn(now_geo::warm);
     let state = Arc::new(ServerState {
         store: Mutex::new(store),
     });

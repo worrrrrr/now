@@ -1,13 +1,14 @@
 [package]
 name = "now-geo"
-description = "Offline city gazetteer and timezone lookup for now"
+description = "Offline GeoNames gazetteer and timezone lookup for now"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-cities = { workspace = true }
+flate2 = { workspace = true }
+rust_iso3166 = { workspace = true }
 tzf-rs = { workspace = true }
 serde = { workspace = true }
 unicode-normalization = { workspace = true }

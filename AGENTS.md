@@ -38,8 +38,9 @@ cargo run -p now-cli -- demo
   reference engine; do not add network calls or per-run randomness.
 - A symbolic result must be exact or an explicit error. Never substitute a
   floating-point approximation for exact algebra.
-- `crates/geo` is offline only. Do not add network lookups, API keys, or
-  per-run data downloads. The city and timezone data are compiled in.
+- `crates/geo` is offline only. The GeoNames dataset is compiled in. Refresh it
+  only with `scripts/fetch-geo-data.ps1`, never at runtime. Do not add API keys or
+  network lookups to the geo path.
 - `crates/desktop` state must stay testable without a window. UI code reads
   `AppState`; it does not call tools or SQLite directly.
 - The desktop app must keep the bundled Noto Sans Thai font so Thai input and

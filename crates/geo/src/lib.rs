@@ -1,15 +1,21 @@
-//! Offline place lookup. 10,596 cities from the `cities` crate, IANA timezone
-//! from `tzf-rs`. No network, no model.
+//! Offline place lookup from the GeoNames `cities15000` dump.
+//!
+//! 34,267 places, alternate names (including Thai), latitude, longitude,
+//! country, population, and IANA timezone. Coordinates without a city use
+//! `tzf-rs`. No network and no model.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::io::{BufRead, BufReader};
 use std::sync::OnceLock;
 
-use cities::all;
+use flate2::read::GzDecoder;
 use serde::Serialize;
 use tzf_rs::DefaultFinder;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
+
+const DATA: &[u8] = include_bytes!("../data/cities15000.txt.gz");
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Place {
@@ -22,7 +28,11 @@ pub struct Place {
 
 impl Place {
     pub fn label(&self) -> String {
-        format!("{}, {}", self.name, self.country)
+        if self.country.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{}, {}", self.name, self.country)
+        }
     }
 }
 
@@ -49,75 +59,117 @@ impl fmt::Display for GeoError {
 
 impl std::error::Error for GeoError {}
 
+struct City {
+    name: String,
+    country: String,
+    country_code: String,
+    latitude: f64,
+    longitude: f64,
+    timezone: String,
+    population: u64,
+}
+
 struct Index {
-    by_name: BTreeMap<String, Vec<usize>>,
-    aliases: &'static [(&'static str, &'static str)],
+    cities: Vec<City>,
+    by_name: HashMap<String, Vec<u32>>,
+    thai: Vec<(String, u32)>,
 }
 
 static INDEX: OnceLock<Index> = OnceLock::new();
 static FINDER: OnceLock<DefaultFinder> = OnceLock::new();
 
-const ALIASES: &[(&str, &str)] = &[
-    ("กรุงเทพ", "Bangkok"),
-    ("กรุงเทพมหานคร", "Bangkok"),
-    ("เชียงใหม่", "Chiang Mai"),
-    ("เชียงราย", "Chiang Rai"),
-    ("ภูเก็ต", "Phuket"),
-    ("พัทยา", "Pattaya"),
-    ("ขอนแก่น", "Khon Kaen"),
-    ("หาดใหญ่", "Hat Yai"),
-    ("นครราชสีมา", "Nakhon Ratchasima"),
-    ("โคราช", "Nakhon Ratchasima"),
-    ("อุดรธานี", "Udon Thani"),
-    ("สุราษฎร์ธานี", "Surat Thani"),
-    ("ยะลา", "Yala"),
-    ("สงขลา", "Songkhla"),
-    ("นครศรีธรรมราช", "Nakhon Si Thammarat"),
-    ("อุบลราชธานี", "Ubon Ratchathani"),
-    ("ลำปาง", "Lampang"),
-    ("น่าน", "Nan"),
-    ("แม่ฮ่องสอน", "Mae Hong Son"),
-    ("พิษณุโลก", "Phitsanulok"),
-    ("อยุธยา", "Ayutthaya"),
-    ("พระนครศรีอยุธยา", "Ayutthaya"),
-    ("สมุทรปราการ", "Samut Prakan"),
-    ("นนทบุรี", "Nonthaburi"),
-    ("ปทุมธานี", "Pathum Thani"),
-    ("ชลบุรี", "Chon Buri"),
-    ("ระยอง", "Rayong"),
-    ("จันทบุรี", "Chanthaburi"),
-    ("ตราด", "Trat"),
-    ("กาญจนบุรี", "Kanchanaburi"),
-    ("ราชบุรี", "Ratchaburi"),
-    ("เพชรบุรี", "Phetchaburi"),
-    ("หัวหิน", "Hua Hin"),
-    ("ประจวบคีรีขันธ์", "Prachuap Khiri Khan"),
-    ("ชุมพร", "Chumphon"),
-    ("ระนอง", "Ranong"),
-    ("พังงา", "Phang Nga"),
-    ("กระบี่", "Krabi"),
-    ("ตรัง", "Trang"),
-    ("พัทลุง", "Phatthalung"),
-    ("ปัตตานี", "Pattani"),
-    ("นราธิวาส", "Narathiwat"),
-    ("สตูล", "Satun"),
-];
-
 fn index() -> &'static Index {
     INDEX.get_or_init(|| {
-        let mut by_name: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for (id, city) in all().iter().enumerate() {
-            by_name.entry(normalize(city.city)).or_default().push(id);
+        let decoder = GzDecoder::new(DATA);
+        let reader = BufReader::new(decoder);
+        let mut cities = Vec::with_capacity(34_000);
+        let mut by_name: HashMap<String, Vec<u32>> = HashMap::with_capacity(300_000);
+
+        for line in reader.lines() {
+            let line = line.expect("bundled GeoNames data is valid utf-8");
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields.len() < 18 {
+                continue;
+            }
+            let latitude: f64 = fields[4].parse().unwrap_or(0.0);
+            let longitude: f64 = fields[5].parse().unwrap_or(0.0);
+            let country_code = fields[8].to_string();
+            let country = rust_iso3166::from_alpha2(&country_code)
+                .map(|country| country.name.to_string())
+                .unwrap_or_else(|| country_code.clone());
+            let population: u64 = fields[14].parse().unwrap_or(0);
+            let timestamp = fields[17];
+            let timezone = if timestamp.contains('/') {
+                timestamp.to_string()
+            } else {
+                String::new()
+            };
+            let city_id = cities.len() as u32;
+            cities.push(City {
+                name: fields[1].to_string(),
+                country,
+                country_code,
+                latitude,
+                longitude,
+                timezone,
+                population,
+            });
+
+            push_name(&mut by_name, city_id, fields[1]);
+            push_name(&mut by_name, city_id, fields[2]);
+            for alternate in fields[3].split(',') {
+                if alternate
+                    .chars()
+                    .all(|character| character.is_ascii() || is_thai(character))
+                {
+                    push_name(&mut by_name, city_id, alternate);
+                }
+            }
         }
+
+        for ids in by_name.values_mut() {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        let mut thai = Vec::new();
+        for (key, ids) in &by_name {
+            if key.chars().any(is_thai) {
+                for id in ids {
+                    thai.push((key.clone(), *id));
+                }
+            }
+        }
+        thai.sort_by(|left, right| {
+            right
+                .0
+                .chars()
+                .count()
+                .cmp(&left.0.chars().count())
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        thai.dedup();
+
         Index {
+            cities,
             by_name,
-            aliases: ALIASES,
+            thai,
         }
     })
 }
 
+fn push_name(names: &mut HashMap<String, Vec<u32>>, city: u32, raw: &str) {
+    let key = normalize(raw);
+    if key.chars().count() >= 2 {
+        names.entry(key).or_default().push(city);
+    }
+}
+
 fn finder() -> &'static DefaultFinder {
     FINDER.get_or_init(DefaultFinder::new)
+}
+
+fn is_thai(character: char) -> bool {
+    ('\u{0E00}'..='\u{0E7F}').contains(&character)
 }
 
 pub fn normalize(input: &str) -> String {
@@ -126,7 +178,7 @@ pub fn normalize(input: &str) -> String {
         .filter(|character| !is_combining_mark(*character))
         .collect::<String>()
         .to_lowercase()
-        .replace('_', " ")
+        .replace(['_', '.'], " ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -141,74 +193,119 @@ pub fn resolve(query: &str) -> Result<Place, GeoError> {
         Some((name, country)) => (name.trim(), Some(country.trim())),
         None => (query, None),
     };
-
-    let alias = index()
-        .aliases
-        .iter()
-        .find(|(alias, _)| normalize(alias) == normalize(name_part))
-        .map(|(_, target)| *target);
-    let name_part = alias.unwrap_or(name_part);
     let key = normalize(name_part);
-    let country = country_part
-        .map(normalize)
-        .or_else(|| alias.map(|_| normalize("Thailand")));
+    if key.is_empty() {
+        return Err(GeoError::Empty);
+    }
+    let country = country_part.map(normalize);
+    let idx = index();
 
-    let matches = index().by_name.get(&key).cloned().unwrap_or_default();
-    let filtered = filter_country(&matches, country.as_deref());
-
-    match filtered.len() {
-        1 => return Ok(place(filtered[0])),
-        n if n > 1 => {
-            return Err(GeoError::Ambiguous(
-                filtered.iter().take(8).map(|id| label(*id)).collect(),
-            ));
-        }
+    let mut ids = exact_ids(idx, &key);
+    ids = filter_country(idx, ids, country.as_deref());
+    match ids.len() {
+        1 => return Ok(place(idx, ids[0])),
+        n if n > 1 => return Err(ambiguous(idx, ids)),
         _ => {}
     }
 
-    if key.len() < 3 {
+    if key.chars().count() < 3 {
         return Err(GeoError::NotFound(query.to_string()));
     }
-    let mut prefix = Vec::new();
-    for (candidate, ids) in &index().by_name {
-        if candidate.starts_with(&key) && candidate != &key {
-            prefix.extend(ids.iter().copied());
-        }
-    }
-    let filtered = filter_country(&prefix, country.as_deref());
-    let mut labels: Vec<String> = filtered.iter().map(|id| label(*id)).collect();
-    labels.sort();
-    labels.dedup();
-    match labels.len() {
-        1 => Ok(place(filtered[0])),
+    let mut ids = prefix_ids(idx, &key);
+    ids = filter_country(idx, ids, country.as_deref());
+    match ids.len() {
+        1 => Ok(place(idx, ids[0])),
         0 => Err(GeoError::NotFound(query.to_string())),
-        _ => Err(GeoError::Ambiguous(labels.into_iter().take(8).collect())),
+        _ => Err(ambiguous(idx, ids)),
     }
 }
 
-fn filter_country(ids: &[usize], country: Option<&str>) -> Vec<usize> {
+fn exact_ids(idx: &Index, key: &str) -> Vec<u32> {
+    idx.by_name.get(key).cloned().unwrap_or_default()
+}
+
+fn prefix_ids(idx: &Index, key: &str) -> Vec<u32> {
+    let mut ids = Vec::new();
+    for (name, cities) in &idx.by_name {
+        if name.starts_with(key) {
+            ids.extend_from_slice(cities);
+            if ids.len() > 4_000 {
+                break;
+            }
+        }
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+fn filter_country(idx: &Index, ids: Vec<u32>, country: Option<&str>) -> Vec<u32> {
     let Some(country) = country else {
-        return ids.to_vec();
+        return ids;
     };
-    ids.iter()
-        .copied()
-        .filter(|id| normalize(all()[*id].country) == country)
+    let alias_code = match country {
+        "united states" | "usa" | "us" => Some("us"),
+        "uk" | "united kingdom" | "great britain" => Some("gb"),
+        "south korea" => Some("kr"),
+        "north korea" => Some("kp"),
+        "russia" => Some("ru"),
+        "vietnam" => Some("vn"),
+        "laos" => Some("la"),
+        "czech republic" => Some("cz"),
+        "ivory coast" => Some("ci"),
+        "bolivia" => Some("bo"),
+        "venezuela" => Some("ve"),
+        "iran" => Some("ir"),
+        "syria" => Some("sy"),
+        "taiwan" => Some("tw"),
+        _ => None,
+    };
+    ids.into_iter()
+        .filter(|id| {
+            let city = &idx.cities[*id as usize];
+            normalize(&city.country) == country
+                || city.country_code.to_lowercase() == country
+                || alias_code.is_some_and(|code| city.country_code.eq_ignore_ascii_case(code))
+        })
         .collect()
 }
 
-fn label(id: usize) -> String {
-    let city = &all()[id];
-    format!("{}, {}", city.city, city.country)
+fn ambiguous(idx: &Index, mut ids: Vec<u32>) -> GeoError {
+    ids.sort_unstable_by(|left, right| {
+        idx.cities[*right as usize]
+            .population
+            .cmp(&idx.cities[*left as usize].population)
+            .then_with(|| {
+                idx.cities[*left as usize]
+                    .name
+                    .cmp(&idx.cities[*right as usize].name)
+            })
+    });
+    let mut labels: Vec<String> = Vec::new();
+    for id in ids {
+        let label = place(idx, id).label();
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+        if labels.len() >= 8 {
+            break;
+        }
+    }
+    GeoError::Ambiguous(labels)
 }
 
-fn place(id: usize) -> Place {
-    let city = &all()[id];
+fn place(idx: &Index, id: u32) -> Place {
+    let city = &idx.cities[id as usize];
     Place {
-        name: city.city.to_string(),
-        country: city.country.to_string(),
+        name: city.name.clone(),
+        country: city.country.clone(),
         latitude: city.latitude,
         longitude: city.longitude,
-        timezone: timezone_at(city.latitude, city.longitude),
+        timezone: if city.timezone.is_empty() {
+            timezone_at(city.latitude, city.longitude)
+        } else {
+            city.timezone.clone()
+        },
     }
 }
 
@@ -233,16 +330,15 @@ pub fn at_coordinates(latitude: f64, longitude: f64) -> Place {
     }
 }
 
-/// Find the first known place in free text. Thai aliases are matched directly;
-/// English looks after common prepositions such as `in` and `from`.
+/// Find the first known place in free text. Thai alternate names are scanned
+/// directly; English looks after common prepositions.
 pub fn find_in_text(text: &str) -> Option<Place> {
     let normalized = normalize(text);
+    let idx = index();
 
-    let mut aliases: Vec<&(&str, &str)> = index().aliases.iter().collect();
-    aliases.sort_by_key(|(alias, _)| std::cmp::Reverse(alias.chars().count()));
-    for (alias, target) in aliases {
-        if normalized.contains(&normalize(alias)) {
-            return resolve(target).ok();
+    for (name, city) in &idx.thai {
+        if normalized.contains(name) {
+            return Some(place(idx, *city));
         }
     }
 
@@ -271,8 +367,26 @@ pub fn find_in_text(text: &str) -> Option<Place> {
     None
 }
 
+/// Build the index eagerly. Hosts can call this in a background thread so the
+/// first user request does not pay the parse cost.
+pub fn warm() {
+    let _ = index();
+}
+
 pub fn city_count() -> usize {
-    all().len()
+    index().cities.len()
+}
+
+pub fn country_codes() -> BTreeMap<String, String> {
+    // Kept for callers that need a small code-to-name lookup without another
+    // dependency on the raw GeoNames file.
+    let mut output = BTreeMap::new();
+    for city in &index().cities {
+        output
+            .entry(city.country_code.clone())
+            .or_insert_with(|| city.country.clone());
+    }
+    output
 }
 
 #[cfg(test)]
@@ -289,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_thai_aliases() {
+    fn resolves_thai_alternate_names() {
         let place = resolve("กรุงเทพ").unwrap();
         assert_eq!(place.name, "Bangkok");
         let place = resolve("เชียงใหม่").unwrap();
@@ -300,9 +414,12 @@ mod tests {
 
     #[test]
     fn resolves_city_and_country() {
-        let place = resolve("Portland, United States").unwrap();
-        assert_eq!(place.country, "United States");
-        assert!(matches!(resolve("Yala"), Err(GeoError::Ambiguous(_))));
+        let place = resolve("Bangkok, Thailand").unwrap();
+        assert_eq!(place.country, "Thailand");
+        assert!(matches!(
+            resolve("Springfield"),
+            Err(GeoError::Ambiguous(_))
+        ));
     }
 
     #[test]
@@ -329,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn index_has_the_full_dataset() {
-        assert!(city_count() > 10_000);
+    fn index_has_the_geonames_dataset() {
+        assert!(city_count() > 34_000);
     }
 }

@@ -65,12 +65,13 @@ Examples that route deterministically:
 
 ## Geo
 
-`crates/geo` bundles 10,596 cities with latitude, longitude, country, and
-elevation from the `cities` crate. Timezones come from `tzf-rs` polygon data.
-Both are compiled in. No HTTP, no API key, no model.
+`crates/geo` bundles the GeoNames `cities15000` dump: 34,267 places with
+latitude, longitude, country, population, IANA timezone, and alternate names.
+The compressed dataset is compiled in. `tzf-rs` supplies coordinates-only
+timezone lookups. No HTTP, no API key, no model, and no hand-maintained city list.
 
-- Exact city names, `City, Country`, and a Thai alias table (กรุงเทพ, เชียงใหม่,
-  ยะลา, ภูเก็ต, and the rest of the major cities).
+- Exact names, `City, Country`, and alternate names from GeoNames. Thai names
+  such as กรุงเทพ and เชียงใหม่ come from the data, not a hardcoded alias table.
 - Free text is scanned for Thai aliases and English place phrases such as
   `born in Bangkok`.
 - Ambiguous names return a candidate list instead of a guess.
@@ -135,7 +136,7 @@ place or turn saved in one appears in the other. It is not a mock.
 |---|---|
 | `src/` | deterministic kernel: scheduler, journal, replay |
 | `crates/context` | input normalisation, `Domain`, `Detector` contract |
-| `crates/geo` | offline city gazetteer and timezone lookup |
+| `crates/geo` | offline GeoNames gazetteer and timezone lookup |
 | `crates/calc` | detector, exact decimal engine, symbolic algebra, number theory |
 | `crates/astro` | detector, Western, Vedic, BaZi, Human Design charts |
 | `crates/command` | tool registry, typed execution, slash parser |
@@ -222,7 +223,8 @@ cargo test -- --ignored   # live Ollama replay, needs ollama serve
 
 - No LLM in the routing path. A semantic or LLM fallback would be an explicit
   later tier, never the default.
-- No online geocoding. The gazetteer is a fixed 10,596-city dataset.
+- No online geocoding. The gazetteer is the fixed 34,267-place GeoNames dump
+  (population above 15,000 or capitals), not every village.
 - No authentication. The server binds to 127.0.0.1 for a single local user.
 - No preemption or parallel threads in the kernel.
 - No capability model yet; the effect boundary is where it goes.
