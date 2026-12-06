@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use now_agent::{Options, Router};
 use now_context::{Context, Domain};
-use now_db::{Profile, Store, Turn};
+use now_db::{AgentInfo, Profile, ProjectInfo, Store, Turn};
 
 #[derive(Debug, Clone)]
 pub struct TurnView {
@@ -18,12 +18,21 @@ pub struct TurnView {
 #[derive(Debug, Clone)]
 pub struct SessionView {
     pub id: String,
+    pub project_id: String,
+    pub agent_id: String,
+    pub title: String,
     pub turns: i64,
 }
 
 pub struct AppState {
     pub router: Router,
     store: Option<Store>,
+    pub projects: Vec<ProjectInfo>,
+    pub agents: Vec<AgentInfo>,
+    pub project_id: String,
+    pub agent_id: String,
+    pub agent_instructions: String,
+    pub agent_tools: Vec<String>,
     pub session: String,
     pub sessions: Vec<SessionView>,
     pub turns: Vec<TurnView>,
@@ -61,7 +70,13 @@ impl AppState {
         Self {
             router: Router::new(),
             store: None,
-            session: "desktop".to_string(),
+            projects: Vec::new(),
+            agents: Vec::new(),
+            project_id: String::new(),
+            agent_id: String::new(),
+            agent_instructions: String::new(),
+            agent_tools: Vec::new(),
+            session: String::new(),
             sessions: Vec::new(),
             turns: Vec::new(),
             input: String::new(),
@@ -79,6 +94,24 @@ impl AppState {
         let Some(store) = &self.store else {
             return;
         };
+
+        self.projects = store.projects().unwrap_or_default();
+        if self.projects.is_empty() {
+            self.project_id.clear();
+        } else if !self
+            .projects
+            .iter()
+            .any(|project| project.id == self.project_id)
+        {
+            self.project_id = self.projects[0].id.clone();
+        }
+
+        self.agents = if self.project_id.is_empty() {
+            Vec::new()
+        } else {
+            store.agents(&self.project_id).unwrap_or_default()
+        };
+
         self.sessions = store
             .sessions()
             .map(|sessions| {
@@ -86,21 +119,73 @@ impl AppState {
                     .into_iter()
                     .map(|session| SessionView {
                         id: session.id,
+                        project_id: session.project_id,
+                        agent_id: session.agent_id,
+                        title: session.title,
                         turns: session.turns,
                     })
                     .collect()
             })
             .unwrap_or_default();
-        self.place = store.profile(&self.session).ok().flatten();
+
+        if let Some(chat) = self
+            .sessions
+            .iter()
+            .find(|session| session.id == self.session)
+        {
+            self.project_id = chat.project_id.clone();
+            self.agent_id = chat.agent_id.clone();
+        } else {
+            self.session = self
+                .sessions
+                .iter()
+                .rfind(|session| session.project_id == self.project_id)
+                .map(|session| session.id.clone())
+                .unwrap_or_default();
+            if let Some(chat) = self
+                .sessions
+                .iter()
+                .find(|session| session.id == self.session)
+            {
+                self.agent_id = chat.agent_id.clone();
+            }
+        }
+
+        if self.agents.is_empty() {
+            self.agent_id.clear();
+        } else if !self.agents.iter().any(|agent| agent.id == self.agent_id) {
+            self.agent_id = self.agents[0].id.clone();
+        }
+        let current = self
+            .agents
+            .iter()
+            .find(|agent| agent.id == self.agent_id)
+            .cloned();
+        self.agent_instructions = current
+            .as_ref()
+            .map(|agent| agent.instructions.clone())
+            .unwrap_or_default();
+        self.agent_tools = current.map(|agent| agent.tools).unwrap_or_default();
+
+        self.place = if self.session.is_empty() {
+            None
+        } else {
+            store.profile(&self.session).ok().flatten()
+        };
         self.place_input = self
             .place
             .as_ref()
             .map(|profile| profile.place.clone())
             .unwrap_or_default();
-        self.turns = store
-            .history(&self.session, 100)
-            .map(|turns| turns.into_iter().map(turn_view).collect())
-            .unwrap_or_default();
+
+        self.turns = if self.session.is_empty() {
+            Vec::new()
+        } else {
+            store
+                .history(&self.session, 100)
+                .map(|turns| turns.into_iter().map(turn_view).collect())
+                .unwrap_or_default()
+        };
         self.next_seq = self.turns.last().map(|turn| turn.seq + 1).unwrap_or(1);
         match self.turns.last() {
             Some(last) => {
@@ -114,8 +199,21 @@ impl AppState {
                     .pointer("/confidence")
                     .and_then(|value| value.as_u64())
                     .unwrap_or(0);
-                self.last_line = format!("{tool} · confidence {confidence}");
-                self.last_status = u8::from(last.route.get("decision").is_some()) * 2;
+                let direct = last
+                    .route
+                    .pointer("/execution")
+                    .and_then(|value| value.as_str());
+                self.last_line = match direct {
+                    Some("direct") => format!("{tool} · direct · {confidence}"),
+                    _ => format!("{tool} · confidence {confidence}"),
+                };
+                self.last_status = if last.route.get("decision").is_some() {
+                    2
+                } else if last.answer.trim_start().starts_with("error:") {
+                    1
+                } else {
+                    0
+                };
                 self.last_route = Some(last.route.clone());
             }
             None => {
@@ -126,26 +224,153 @@ impl AppState {
         }
     }
 
+    pub fn current_agent(&self) -> Option<&AgentInfo> {
+        self.agents.iter().find(|agent| agent.id == self.agent_id)
+    }
+
+    pub fn chat_title(&self) -> String {
+        self.sessions
+            .iter()
+            .find(|session| session.id == self.session)
+            .map(|session| session.title.clone())
+            .filter(|title| !title.is_empty() && title != "Chat")
+            .unwrap_or_else(|| {
+                if self.session.is_empty() {
+                    "New chat".to_string()
+                } else {
+                    self.session.clone()
+                }
+            })
+    }
+
+    pub fn current_project(&self) -> Option<&ProjectInfo> {
+        self.projects
+            .iter()
+            .find(|project| project.id == self.project_id)
+    }
+
+    pub fn sessions_for_project(&self) -> Vec<&SessionView> {
+        self.sessions
+            .iter()
+            .filter(|session| session.project_id == self.project_id)
+            .collect()
+    }
+
     pub fn switch_session(&mut self, session: impl Into<String>) {
         self.session = session.into();
         self.reload();
     }
 
-    pub fn new_session(&mut self) {
-        let mut index = self.sessions.len() + 1;
-        loop {
-            let candidate = format!("session-{index}");
-            if !self.sessions.iter().any(|session| session.id == candidate) {
-                self.switch_session(candidate);
-                return;
-            }
-            index += 1;
+    pub fn switch_project(&mut self, project: impl Into<String>) {
+        self.project_id = project.into();
+        self.session.clear();
+        self.agent_id.clear();
+        self.reload();
+    }
+
+    pub fn switch_agent(&mut self, agent: impl Into<String>) {
+        let agent = agent.into();
+        self.agent_id = agent.clone();
+        if let (Some(store), false) = (&mut self.store, self.session.is_empty())
+            && let Err(error) = store.set_chat_agent(&self.session, &agent)
+        {
+            self.notice = Some(format!("could not bind agent: {error}"));
         }
+        self.reload();
+    }
+
+    pub fn create_project(&mut self) {
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        let name = format!("Project {}", self.projects.len() + 1);
+        match store.create_project(&name, "") {
+            Ok(project) => {
+                self.project_id = project.id;
+                self.session.clear();
+                self.agent_id.clear();
+                self.reload();
+                self.create_agent();
+            }
+            Err(error) => self.notice = Some(format!("could not create project: {error}")),
+        }
+    }
+
+    pub fn create_agent(&mut self) {
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        let name = format!("Agent {}", self.agents.len() + 1);
+        match store.create_agent(&self.project_id, &name, "lfm3:1.7b", &["*".to_string()]) {
+            Ok(agent) => {
+                self.agent_id = agent.id.clone();
+                if !self.session.is_empty()
+                    && let Err(error) = store.set_chat_agent(&self.session, &agent.id)
+                {
+                    self.notice = Some(format!("could not bind agent: {error}"));
+                }
+                self.reload();
+            }
+            Err(error) => self.notice = Some(format!("could not create agent: {error}")),
+        }
+    }
+
+    pub fn save_agent(&mut self) {
+        let Some(agent) = self.current_agent().cloned() else {
+            return;
+        };
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        match store.update_agent(&agent.id, &self.agent_instructions, &self.agent_tools) {
+            Ok(()) => {
+                self.notice = Some("Agent saved".to_string());
+                self.reload();
+            }
+            Err(error) => self.notice = Some(format!("could not save agent: {error}")),
+        }
+    }
+
+    pub fn new_session(&mut self) {
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        if self.project_id.is_empty() || self.agent_id.is_empty() {
+            self.notice = Some("Select a project and agent first.".to_string());
+            return;
+        }
+        match store.create_chat(&self.project_id, &self.agent_id, "New chat") {
+            Ok(id) => {
+                self.session = id;
+                self.reload();
+            }
+            Err(error) => self.notice = Some(format!("could not create chat: {error}")),
+        }
+    }
+
+    fn ensure_chat(&mut self) -> bool {
+        if !self.session.is_empty()
+            && self
+                .sessions
+                .iter()
+                .any(|session| session.id == self.session)
+        {
+            return true;
+        }
+        if self.project_id.is_empty() || self.agent_id.is_empty() {
+            self.notice = Some("Select a project and agent first.".to_string());
+            return false;
+        }
+        self.new_session();
+        !self.session.is_empty()
     }
 
     pub fn set_place(&mut self, query: &str) -> bool {
         match now_geo::resolve(query) {
             Ok(place) => {
+                if !self.ensure_chat() {
+                    return false;
+                }
                 let profile = Profile {
                     place: place.label(),
                     timezone: place.timezone,
@@ -171,9 +396,10 @@ impl AppState {
 
     pub fn submit(&mut self) {
         let input = self.input.trim().to_string();
-        if input.is_empty() {
+        if input.is_empty() || !self.ensure_chat() {
             return;
         }
+        let tools = self.current_agent().map(|agent| agent.tools.clone());
         let options = self.options();
         let context = Context {
             last_domain: self
@@ -183,45 +409,33 @@ impl AppState {
                 .and_then(|domain| Domain::parse(&domain)),
             session: Some(self.session.clone()),
         };
-        let outcome = self.router.answer(&input, &context, &options);
+        let outcome = self
+            .router
+            .answer_with_tools(&input, &context, &options, tools.as_deref());
         let answer = outcome.answer();
         let route = outcome.route_json();
-        let line = outcome.route_line();
-        let status = outcome.status_code();
-
-        let mut seq = self.next_seq;
-        if let Some(store) = &mut self.store {
+        let seq = if let Some(store) = &mut self.store {
             match store.record(&self.session, &input, &route.to_string(), &answer) {
-                Ok(turn) => seq = turn.seq,
-                Err(error) => self.notice = Some(format!("could not save turn: {error}")),
+                Ok(turn) => {
+                    if turn.seq == 1 {
+                        let title = short_title(&input);
+                        if let Err(error) = store.set_chat_title(&self.session, &title) {
+                            self.notice = Some(format!("could not title chat: {error}"));
+                        }
+                    }
+                    turn.seq
+                }
+                Err(error) => {
+                    self.notice = Some(format!("could not save turn: {error}"));
+                    self.next_seq
+                }
             }
-        }
+        } else {
+            self.next_seq
+        };
         self.next_seq = seq + 1;
-        self.turns.push(TurnView {
-            seq,
-            input: input.clone(),
-            answer,
-            route: route.clone(),
-            created_at: String::new(),
-        });
-        self.last_route = Some(route);
-        self.last_line = line;
-        self.last_status = status;
         self.input.clear();
-        if let Some(store) = &self.store {
-            self.sessions = store
-                .sessions()
-                .map(|sessions| {
-                    sessions
-                        .into_iter()
-                        .map(|session| SessionView {
-                            id: session.id,
-                            turns: session.turns,
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-        }
+        self.reload();
     }
 
     pub fn options(&self) -> Options {
@@ -239,7 +453,9 @@ impl AppState {
     pub fn place_summary(&self) -> String {
         match &self.place {
             Some(profile) => format!(
-                "{}\n{:.4}, {:.4}\n{}",
+                "{}
+{:.4}, {:.4}
+{}",
                 profile.place, profile.latitude, profile.longitude, profile.timezone
             ),
             None => "No birthplace saved".to_string(),
@@ -251,6 +467,14 @@ impl Default for AppState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn short_title(input: &str) -> String {
+    let mut title: String = input.chars().take(48).collect();
+    if input.chars().count() > 48 {
+        title.push('…');
+    }
+    title
 }
 
 fn turn_view(turn: Turn) -> TurnView {
@@ -274,12 +498,15 @@ mod tests {
     #[test]
     fn submits_calc_without_a_model() {
         let mut state = state();
+        assert_eq!(state.project_id, "now");
+        assert_eq!(state.agent_id, "direct");
         state.input = "แก้สมการ x^2 - 5*x + 6 = 0".to_string();
         state.submit();
         assert_eq!(state.turns.len(), 1);
         assert_eq!(state.turns[0].answer, "2, 3");
         assert_eq!(state.last_status, 0);
         assert!(state.last_line.contains("calc.solve"));
+        assert_eq!(state.sessions.len(), 1);
     }
 
     #[test]
@@ -291,6 +518,53 @@ mod tests {
         state.submit();
         assert!(state.turns[0].answer.contains("\"sign\": \"Leo\""));
         assert_eq!(state.last_status, 0);
+    }
+
+    #[test]
+    fn project_and_agent_scope_a_chat() {
+        let mut state = state();
+        state.create_project();
+        assert_eq!(state.projects.len(), 2);
+        let project = state.project_id.clone();
+        assert_eq!(state.agents.len(), 1);
+        assert_eq!(state.session, "");
+        state.input = "2 + 2".to_string();
+        state.submit();
+        assert!(!state.session.is_empty());
+        let chat = state.sessions.first().unwrap();
+        assert_eq!(chat.project_id, project);
+        assert_eq!(chat.agent_id, state.agent_id);
+        assert_eq!(chat.title, "2 + 2");
+        assert_eq!(chat.turns, 1);
+    }
+
+    #[test]
+    fn agent_tool_allowlist_is_enforced() {
+        let mut state = state();
+        let agent = state.current_agent().cloned().unwrap();
+        state
+            .store
+            .as_mut()
+            .unwrap()
+            .update_agent(&agent.id, "", &["astro.*".to_string()])
+            .unwrap();
+        state.reload();
+        state.input = "2 + 2".to_string();
+        state.submit();
+        assert_eq!(state.last_status, 1);
+        assert!(state.turns[0].answer.contains("not enabled"));
+    }
+
+    #[test]
+    fn agent_instructions_and_tools_persist() {
+        let mut state = state();
+        state.agent_instructions = "Prefer exact results.".to_string();
+        state.agent_tools = vec!["calc.*".to_string()];
+        state.save_agent();
+        state.reload();
+        let agent = state.current_agent().unwrap();
+        assert_eq!(agent.instructions, "Prefer exact results.");
+        assert_eq!(agent.tools, vec!["calc.*".to_string()]);
     }
 
     #[test]

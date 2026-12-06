@@ -80,10 +80,15 @@ impl NowApp {
         visuals
     }
 
-    fn sidebar(&mut self, root: &mut egui::Ui) -> Option<String> {
+    fn sidebar(&mut self, root: &mut egui::Ui) {
         let mut switch_to = None;
+        let mut switch_project = None;
+        let mut switch_agent = None;
+        let mut new_project = false;
+        let mut new_agent = false;
+
         egui::Panel::left("sidebar")
-            .exact_size(236.0)
+            .exact_size(260.0)
             .frame(
                 egui::Frame::new()
                     .fill(PANEL)
@@ -96,45 +101,120 @@ impl NowApp {
                         .size(11.0)
                         .color(MUTED),
                 );
-                ui.add_space(18.0);
+                ui.add_space(16.0);
+
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("PROJECT").size(9.0).color(MUTED));
+                    egui::ComboBox::from_id_salt("project-picker")
+                        .selected_text(
+                            self.state
+                                .current_project()
+                                .map(|project| project.name.clone())
+                                .unwrap_or_else(|| "No project".to_string()),
+                        )
+                        .show_ui(ui, |ui| {
+                            for project in &self.state.projects {
+                                if ui
+                                    .selectable_label(
+                                        project.id == self.state.project_id,
+                                        &project.name,
+                                    )
+                                    .clicked()
+                                {
+                                    switch_project = Some(project.id.clone());
+                                }
+                            }
+                        });
+                    if ui
+                        .add(egui::Button::image(icons::icon(Icon::Plus, MUTED, 12.0)).frame(false))
+                        .on_hover_text("New project")
+                        .clicked()
+                    {
+                        new_project = true;
+                    }
+                });
+
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("AGENT").size(9.0).color(MUTED));
+                    egui::ComboBox::from_id_salt("agent-picker")
+                        .selected_text(
+                            self.state
+                                .current_agent()
+                                .map(|agent| agent.name.clone())
+                                .unwrap_or_else(|| "No agent".to_string()),
+                        )
+                        .show_ui(ui, |ui| {
+                            for agent in &self.state.agents {
+                                if ui
+                                    .selectable_label(agent.id == self.state.agent_id, &agent.name)
+                                    .clicked()
+                                {
+                                    switch_agent = Some(agent.id.clone());
+                                }
+                            }
+                        });
+                    if ui
+                        .add(egui::Button::image(icons::icon(Icon::Plus, MUTED, 12.0)).frame(false))
+                        .on_hover_text("New agent")
+                        .clicked()
+                    {
+                        new_agent = true;
+                    }
+                });
+
+                ui.add_space(12.0);
                 if ui
                     .add_sized(
                         [ui.available_width(), 34.0],
                         egui::Button::image_and_text(
                             icons::icon(Icon::FolderPlus, ACCENT, 14.0),
-                            egui::RichText::new("New conversation").size(13.0),
+                            egui::RichText::new("New chat").size(13.0),
                         ),
                     )
                     .clicked()
                 {
                     self.state.new_session();
                 }
-                ui.add_space(18.0);
+                ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     ui.add(icons::icon(Icon::MessageSquare, MUTED, 12.0));
-                    ui.label(egui::RichText::new("CONVERSATIONS").size(10.0).color(MUTED));
+                    ui.label(egui::RichText::new("CHATS").size(10.0).color(MUTED));
                 });
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical()
                     .id_salt("sessions")
                     .show(ui, |ui| {
-                        let sessions = self.state.sessions.clone();
+                        let sessions: Vec<_> = self
+                            .state
+                            .sessions_for_project()
+                            .into_iter()
+                            .cloned()
+                            .collect();
                         if sessions.is_empty() {
                             ui.label(
-                                egui::RichText::new("The first turn creates a session.")
+                                egui::RichText::new("No chats in this project.")
                                     .size(12.0)
                                     .color(MUTED),
                             );
                         }
                         for session in sessions {
                             let selected = session.id == self.state.session;
-                            let label = format!("{}   {}", session.id, session.turns);
+                            let title = if session.title.is_empty() || session.title == "Chat" {
+                                session.id.clone()
+                            } else {
+                                session.title.clone()
+                            };
+                            let label = format!("{title}  ·  {}", session.turns);
                             let button = egui::Button::image_and_text(
                                 icons::folder(16.0),
                                 egui::RichText::new(label).size(12.0),
                             )
                             .selected(selected);
-                            if ui.add_sized([ui.available_width(), 28.0], button).clicked() {
+                            if ui
+                                .add_sized([ui.available_width(), 28.0], button)
+                                .on_hover_text(&session.id)
+                                .clicked()
+                            {
                                 switch_to = Some(session.id);
                             }
                         }
@@ -150,11 +230,31 @@ impl NowApp {
                     });
                 });
             });
-        switch_to
+
+        if new_project {
+            self.state.create_project();
+            return;
+        }
+        if new_agent {
+            self.state.create_agent();
+            return;
+        }
+        if let Some(project) = switch_project {
+            self.state.switch_project(project);
+            return;
+        }
+        if let Some(agent) = switch_agent {
+            self.state.switch_agent(agent);
+            return;
+        }
+        if let Some(session) = switch_to {
+            self.state.switch_session(session);
+        }
     }
 
     fn inspector(&mut self, root: &mut egui::Ui) {
         let mut resolve_place = false;
+        let mut save_agent = false;
         egui::Panel::right("inspector")
             .exact_size(322.0)
             .frame(
@@ -171,6 +271,87 @@ impl NowApp {
                 egui::ScrollArea::vertical()
                     .id_salt("inspector")
                     .show(ui, |ui| {
+                        let agent_name = self
+                            .state
+                            .current_agent()
+                            .map(|agent| agent.name.clone())
+                            .unwrap_or_else(|| "No agent".to_string());
+                        let agent_model = self
+                            .state
+                            .current_agent()
+                            .map(|agent| agent.model.clone())
+                            .unwrap_or_default();
+                        ui.horizontal(|ui| {
+                            ui.add(icons::icon(Icon::Sparkles, MUTED, 11.0));
+                            ui.label(egui::RichText::new("AGENT").size(10.0).color(MUTED));
+                        });
+                        ui.add_space(2.0);
+                        ui.label(egui::RichText::new(agent_name).size(12.0).strong());
+                        ui.label(
+                            egui::RichText::new(format!("{agent_model}  ·  direct routing"))
+                                .size(9.5)
+                                .color(MUTED),
+                        );
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.state.agent_instructions)
+                                .hint_text("Agent instructions")
+                                .desired_rows(4)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(4.0);
+                        if ui
+                            .add_sized(
+                                [ui.available_width(), 26.0],
+                                egui::Button::image_and_text(
+                                    icons::icon(Icon::Check, ACCENT, 12.0),
+                                    "Save agent",
+                                ),
+                            )
+                            .clicked()
+                        {
+                            save_agent = true;
+                        }
+                        ui.add_space(4.0);
+                        egui::CollapsingHeader::new("Allowed tools")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                let all_tools: Vec<String> = self
+                                    .state
+                                    .router
+                                    .registry()
+                                    .list()
+                                    .into_iter()
+                                    .map(|(name, _)| name.to_string())
+                                    .collect();
+                                let mut wildcard =
+                                    self.state.agent_tools.iter().any(|tool| tool == "*");
+                                for name in &all_tools {
+                                    let mut enabled = wildcard
+                                        || self.state.agent_tools.iter().any(|tool| tool == name);
+                                    if ui.checkbox(&mut enabled, name).changed() {
+                                        if wildcard {
+                                            self.state.agent_tools = all_tools.clone();
+                                            wildcard = false;
+                                        }
+                                        if enabled {
+                                            if !self
+                                                .state
+                                                .agent_tools
+                                                .iter()
+                                                .any(|tool| tool == name)
+                                            {
+                                                self.state.agent_tools.push(name.clone());
+                                            }
+                                        } else {
+                                            self.state.agent_tools.retain(|tool| tool != name);
+                                        }
+                                    }
+                                }
+                            });
+                        ui.add_space(12.0);
+                        ui.separator();
+                        ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             ui.add(icons::icon(Icon::MapPin, MUTED, 11.0));
                             ui.label(egui::RichText::new("BIRTHPLACE").size(10.0).color(MUTED));
@@ -279,6 +460,9 @@ impl NowApp {
             if !query.is_empty() {
                 self.state.set_place(&query);
             }
+        }
+        if save_agent {
+            self.state.save_agent();
         }
     }
 
@@ -454,9 +638,7 @@ impl NowApp {
 impl eframe::App for NowApp {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         root.ctx().set_visuals(self.visuals());
-        if let Some(session) = self.sidebar(root) {
-            self.state.switch_session(session);
-        }
+        self.sidebar(root);
         self.inspector(root);
 
         egui::Panel::top("header")
@@ -469,16 +651,34 @@ impl eframe::App for NowApp {
             .show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.add(icons::folder(18.0));
-                    ui.label(
-                        egui::RichText::new(&self.state.session)
-                            .size(18.0)
-                            .strong()
-                            .color(TEXT),
-                    );
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(self.state.chat_title())
+                                .size(15.0)
+                                .strong()
+                                .color(TEXT),
+                        );
+                        let project = self
+                            .state
+                            .current_project()
+                            .map(|project| project.name.clone())
+                            .unwrap_or_default();
+                        let agent = self
+                            .state
+                            .current_agent()
+                            .map(|agent| agent.name.clone())
+                            .unwrap_or_default();
+                        ui.label(
+                            egui::RichText::new(format!("{project}  ·  {agent}"))
+                                .size(9.5)
+                                .color(MUTED),
+                        );
+                    });
+                    ui.add_space(10.0);
                     ui.add(icons::icon(Icon::CircleDot, self.status_color(), 10.0));
                     ui.label(
                         egui::RichText::new(&self.state.last_line)
-                            .size(11.0)
+                            .size(10.5)
                             .color(self.status_color()),
                     );
                 });

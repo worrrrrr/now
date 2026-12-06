@@ -81,14 +81,28 @@ now place set "Yala"      # resolve and save
 now ask "ดูดวง 1992-08-08 16:49" --session default
 ```
 
+## Projects, agents, chats
+
+- A **project** scopes its agents and chats. The database seeds a `now` project.
+- An **agent** has a name, instructions, model label, and a tool allowlist. The
+  seeded `Direct` agent allows all tools.
+- A **chat** belongs to one project and one agent. Its turns are the transcript.
+- The desktop sidebar has project and agent pickers, a new-chat button, and the
+  chats for the selected project.
+- The inspector edits the current agent's instructions and allowed tools. A tool
+  outside the allowlist fails with a deterministic error instead of running.
+- Agent instructions and model are stored now. An LLM agent loop is not wired
+  yet; the current runtime is the deterministic direct router.
+
 ## Desktop UI
 
 `now-desktop` is the native egui application. All icons are Lucide SVGs; the
 conversation folder uses the Material Icon Theme SVG.
 
-- Left sidebar: conversations from SQLite, new conversation.
+- Left sidebar: project and agent pickers, chats from SQLite, new chat.
 - Center: transcript, input, route and confidence per turn.
-- Right: birthplace resolver, last route JSON, tool catalog.
+- Right: agent instructions and tool allowlist, birthplace resolver, last route
+  JSON, tool catalog.
 - Thai text uses a bundled Noto Sans Thai font.
 - Lucide SVG icons and a Material folder icon are embedded in `crates/desktop/assets`.
 - State lives in `crates/desktop/src/lib.rs` and is tested headlessly. The app
@@ -112,7 +126,7 @@ place or turn saved in one appears in the other. It is not a mock.
 | `crates/astro` | detector, Western, Vedic, BaZi, Human Design charts |
 | `crates/command` | tool registry, typed execution, slash parser |
 | `crates/agent` | zero-token router: normalise, detect, validate, execute |
-| `crates/db` | SQLite sessions, turns, and birthplace profile |
+| `crates/db` | SQLite projects, agents, chats, turns, and birthplace profile |
 | `crates/cli` | `now` binary |
 | `crates/desktop` | `now-desktop` egui application |
 
@@ -131,8 +145,10 @@ now ask "2 + 2" --session work
 now history --session work
 ```
 
-Tables are STRICT and WAL: `sessions`, `turns`, `profiles`. The database stores
-raw input, route JSON, answer, and sequence. The router stays pure.
+Tables are STRICT and WAL: `projects`, `agents`, `sessions` (chats), `turns`,
+and `profiles`. Each chat records its project and agent. The database stores raw
+input, route JSON, answer, sequence, and the agent allowlist. The router stays
+pure.
 
 ## Kernel determinism
 
@@ -192,6 +208,8 @@ cargo test -- --ignored   # live Ollama replay, needs ollama serve
 
 - No LLM in the routing path. A semantic or LLM fallback would be an explicit
   later tier, never the default.
+- No LLM agent loop yet. Agent identity, instructions, and tool allowlists are
+  real; the runtime still executes deterministic routes only.
 - No online geocoding. The gazetteer is the fixed 34,267-place GeoNames dump
   (population above 15,000 or capitals), not every village.
 - No preemption or parallel threads in the kernel.

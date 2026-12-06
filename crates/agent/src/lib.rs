@@ -293,14 +293,35 @@ impl Router {
     }
 
     pub fn answer(&self, raw: &str, context: &Context, options: &Options) -> Outcome {
+        self.answer_with_tools(raw, context, options, None)
+    }
+
+    /// Run a route only when the agent's tool list allows it. `["*"]` means all.
+    pub fn answer_with_tools(
+        &self,
+        raw: &str,
+        context: &Context,
+        options: &Options,
+        allowed_tools: Option<&[String]>,
+    ) -> Outcome {
         match self.route(raw, context, options) {
-            Decision::Execute(route) => match self.registry.run(&route.tool, &route.args) {
-                Ok(output) => Outcome::Resolved { route, output },
-                Err(error) => Outcome::Failed {
-                    route,
-                    message: error.to_string(),
-                },
-            },
+            Decision::Execute(route) => {
+                if let Some(allowed) = allowed_tools
+                    && !allowed
+                        .iter()
+                        .any(|tool| tool == "*" || tool == &route.tool)
+                {
+                    let message = format!("tool '{}' is not enabled for this agent", route.tool);
+                    return Outcome::Failed { route, message };
+                }
+                match self.registry.run(&route.tool, &route.args) {
+                    Ok(output) => Outcome::Resolved { route, output },
+                    Err(error) => Outcome::Failed {
+                        route,
+                        message: error.to_string(),
+                    },
+                }
+            }
             Decision::Clarify { reason, candidates } => Outcome::Clarify { reason, candidates },
             Decision::NeedsInput { tool, missing } => Outcome::NeedsInput { tool, missing },
         }
@@ -464,6 +485,23 @@ mod tests {
         assert!(route.args["place"].contains("Chiang Mai"));
         assert_eq!(route.args["tz"], "Asia/Bangkok");
         assert_eq!(output.json.unwrap()["track"], "western");
+    }
+
+    #[test]
+    fn agent_tool_allowlist_denies_a_tool() {
+        let router = Router::new();
+        let denied = vec!["astro.*".to_string()];
+        let outcome = router.answer_with_tools(
+            "2 + 2",
+            &Context::default(),
+            &Options::default(),
+            Some(&denied),
+        );
+        let Outcome::Failed { route, message } = outcome else {
+            panic!("expected a denied route");
+        };
+        assert_eq!(route.tool, "calc.simplify");
+        assert!(message.contains("not enabled"));
     }
 
     #[test]

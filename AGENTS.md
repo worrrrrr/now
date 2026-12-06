@@ -50,5 +50,9 @@ cargo run -p now-cli -- demo
 - Non-polynomial equations fall back to the labelled numeric search. Keep the
   `numeric roots` and residual text; do not present it as an exact solution.
 
+- Desktop state owns project, agent, chat, and turn selection. Keep project and
+  agent binding in SQLite, not only in egui state.
+- The agent tool allowlist is enforced in `now-agent::answer_with_tools`; `*`
+  means every tool. Do not bypass it in UI code.
 - Desktop icons are Lucide SVGs in `crates/desktop/assets/icons` plus the
   Material folder SVG. Keep the assets and the `icons.rs` map in sync.
