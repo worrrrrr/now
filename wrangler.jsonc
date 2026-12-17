@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "now",
+  "main": ".svelte-kit/cloudflare/_worker.js",
+  "compatibility_date": "2026-12-10",
+  "observability": {
+    "enabled": true,
+    "issues": {
+      "enabled": true
+    },
+    "logs": {
+      "enabled": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "assets": {
+    "binding": "ASSETS",
+    "directory": ".svelte-kit/cloudflare"
+  }
+}
